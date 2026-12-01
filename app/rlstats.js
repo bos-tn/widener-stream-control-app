@@ -42,7 +42,8 @@ const INFER_AFTER_END_MS = 10000;
 // them must not flash the game's HUD back on.
 const SPECTATOR_LOST_MS = 3000;
 // MatchInitialized and CountdownBegin both mark the first kickoff's
-// countdown. A second one within this long is the same countdown.
+// countdown. A MatchInitialized this soon after a CountdownBegin is the same
+// countdown.
 const COUNTDOWN_SAME_MS = 2500;
 // Ball speed in the feed is in Unreal units/s (1 uu = 1 cm).
 const UU_TO_KPH = 0.036;
@@ -297,11 +298,13 @@ function createRlStats(opts = {}) {
   // as { type: 'roundStarted' }. The game's own 3-2-1 is part of its HUD, so
   // while the HUD is hidden the board draws the countdown. hudHidden rides
   // on the event because the snapshot carrying a fresh hide can still be
-  // waiting in the emit throttle.
+  // waiting in the emit throttle. CountdownBegin is the exact moment, so it
+  // always counts and the board starts over from it. MatchInitialized, which
+  // can come earlier, only stands in for it.
   let countdownAt = 0;
-  function countdown() {
+  function countdown(exact) {
     const now = Date.now();
-    if (now - countdownAt < COUNTDOWN_SAME_MS) return;
+    if (!exact && now - countdownAt < COUNTDOWN_SAME_MS) return;
     countdownAt = now;
     onEvent({ type: 'countdown', hudHidden });
   }
@@ -392,7 +395,7 @@ function createRlStats(opts = {}) {
         if (t > clockMax) clockMax = t;
         break;
       }
-      case 'CountdownBegin': starting('countdown'); syncHud(true); countdown(); break;
+      case 'CountdownBegin': starting('countdown'); syncHud(true); countdown(true); break;
       case 'RoundStarted': starting('round'); onEvent({ type: 'roundStarted' }); break;
       case 'GoalScored': {
         const scorer = ref(d.Scorer);
@@ -435,7 +438,7 @@ function createRlStats(opts = {}) {
         started = false; clockMax = 0;
         if (msg.event === 'MatchInitialized') starting('countdown');
         syncHud(true);
-        if (msg.event === 'MatchInitialized') countdown();
+        if (msg.event === 'MatchInitialized') countdown(false);
         break;
       default: break;
     }

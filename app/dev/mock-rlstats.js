@@ -115,13 +115,14 @@ function endGame() {
   setTimeout(() => { match = newMatch(Date.now()); startMatch(); }, fast ? 12000 : 25000);
 }
 
-// A match loads, sits for a few seconds, counts down, then plays.
+// A match loads, sits for a few seconds, counts down (four seconds, like
+// the game, unless --fast), then plays.
 function startMatch() {
   const m = match;
   send('MatchCreated', {});
   send('ClockUpdatedSeconds', { TimeSeconds: m.clock, bOvertime: false });
   setTimeout(() => { if (match === m) { send('MatchInitialized', {}); send('CountdownBegin', {}); } }, fast ? 2000 : 6000);
-  setTimeout(() => { if (match === m) { m.live = true; m.nextGoal = Date.now() + (fast ? 6000 : 25000); send('RoundStarted', {}); } }, fast ? 3000 : 9000);
+  setTimeout(() => { if (match === m) { m.live = true; m.nextGoal = Date.now() + (fast ? 6000 : 25000); send('RoundStarted', {}); } }, fast ? 3000 : 10000);
 }
 
 match = newMatch(0);

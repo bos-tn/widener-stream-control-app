@@ -573,17 +573,16 @@
   .rl-goal-meta b{ color:var(--text); }
   .rl-goal-meta:empty{ display:none; }
 
-  /* Kickoff countdown (v2.5.4): 3, 2, 1, GO in the middle of the screen,
-     drawn only while the game's HUD, which carries the game's own
-     countdown, is hidden. Styled like the board's clock. */
+  /* Kickoff countdown (v2.5.4, plain since v2.5.5): 3, 2, 1, GO in the
+     middle of the screen, drawn only while the game's HUD, which carries the
+     game's own countdown, is hidden. White text and nothing else; the shadow
+     keeps it readable over bright arenas. */
   .rl-count{ position:absolute; left:50%; top:420px; transform:translate(-50%,-50%); pointer-events:none;
-    opacity:0; transition:opacity .3s; }
+    opacity:0; transition:opacity .2s; }
   .rl-count.show{ opacity:1; transition:none; }
-  .rl-count b{ display:grid; place-items:center; min-width:180px; height:180px; padding:0 34px; box-sizing:border-box;
-    background:var(--rl-white); color:var(--rl-ink); border-bottom:8px solid var(--brand-accent);
-    font-family:'Kanit', system-ui, sans-serif; font-weight:800; font-size:138px; line-height:1; font-variant-numeric:tabular-nums;
-    filter:drop-shadow(0 4px 10px rgba(0,0,0,.45)); }
-  .rl-count.go b{ background:var(--brand-accent); border-bottom-color:var(--rl-ink); font-size:112px; letter-spacing:.06em; }
+  .rl-count b{ display:block; color:#fff; white-space:nowrap;
+    font-family:'Kanit', system-ui, sans-serif; font-weight:800; font-size:180px; line-height:1;
+    text-shadow:0 2px 4px rgba(0,0,0,.55), 0 4px 24px rgba(0,0,0,.45); }
 
   /* While a stats screen is up, the in-game parts step aside. */
   .sb-view.rls-on .rlb, .sb-view.rls-on .rl-team, .sb-view.rls-on .rl-goal,
@@ -2003,36 +2002,41 @@
   }
 
   // Kickoff countdown (v2.5.4). The game's own 3-2-1 goes with its HUD,
-  // which the app hides while spectating, so the board draws it: the
-  // countdown event (CountdownBegin) starts it and roundStarted is GO. The
-  // game counts down for three seconds; GO also comes on its own a little
-  // after that if roundStarted is missed. Not drawn when the game's HUD is
-  // showing, since the game draws its own.
-  const RL_COUNT_MS = 1000;
+  // which the app hides while spectating, so the board draws it. Not drawn
+  // when the game's HUD is showing, since the game draws its own.
+  // The game's countdown is four seconds long, not three (v2.5.5): nothing
+  // for the first second after CountdownBegin, then 3, 2 and 1 a second
+  // apart, and GO as the cars unlock. Measured on the recording of a
+  // broadcast: cars unlocked 3.93 to 3.98 s after the replay ended at all 14
+  // kickoffs after goals, with the game's beeps a second apart up to that.
+  // GO is only ever the game's RoundStarted, and that ends the countdown
+  // (rlCounting), so it shows once. Without one the number goes after
+  // RL_COUNT_END_MS, with no GO.
+  const RL_COUNT_AT = [[3, 1000], [2, 2000], [1, 3000]];
+  const RL_COUNT_END_MS = 5000;
+  const RL_COUNT_GO_MS = 800;
+  let rlCounting = false;
   let rlCountTimers = [];
-  function clearRlCount(){ rlCountTimers.forEach(clearTimeout); rlCountTimers = []; }
+  function clearRlCount(){ rlCounting = false; rlCountTimers.forEach(clearTimeout); rlCountTimers = []; }
   function hideRlCount(){ clearRlCount(); $('#rl-count').classList.remove('show'); }
-  function showRlCountStep(text, go){
-    const box = $('#rl-count');
+  function showRlCountStep(text){
     const num = $('#rl-count-num');
     num.textContent = text;
-    box.classList.toggle('go', !!go);
-    box.classList.add('show');
-    num.animate([{ transform:'scale(1.35)', opacity:0 }, { transform:'none', opacity:1 }],
-      { duration:420, easing:'cubic-bezier(.22,1,.36,1)' });
+    $('#rl-count').classList.add('show');
+    num.animate([{ opacity:0 }, { opacity:1 }], { duration:120, easing:'ease-out' });
   }
   function startRlCount(ev){
-    if(!lastState || (lastState.scoreboard || {}).style !== 'rl' || !ev.hudHidden){ hideRlCount(); return; }
-    clearRlCount();
-    [3, 2, 1].forEach((n, i) => rlCountTimers.push(setTimeout(() => showRlCountStep(String(n)), i * RL_COUNT_MS)));
-    rlCountTimers.push(setTimeout(rlCountGo, 3 * RL_COUNT_MS + 400));
+    hideRlCount();
+    if(!lastState || (lastState.scoreboard || {}).style !== 'rl' || !ev.hudHidden) return;
+    rlCounting = true;
+    RL_COUNT_AT.forEach(([n, ms]) => rlCountTimers.push(setTimeout(() => showRlCountStep(String(n)), ms)));
+    rlCountTimers.push(setTimeout(hideRlCount, RL_COUNT_END_MS));
   }
   function rlCountGo(){
-    // GO only ends a countdown that is on screen.
-    if(!$('#rl-count').classList.contains('show')) return;
+    if(!rlCounting) return;
     clearRlCount();
-    showRlCountStep('GO', true);
-    rlCountTimers.push(setTimeout(hideRlCount, 900));
+    showRlCountStep('GO');
+    rlCountTimers.push(setTimeout(hideRlCount, RL_COUNT_GO_MS));
   }
 
   // --- Rocket League stats screens ------------------------------------------

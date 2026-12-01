@@ -1,6 +1,6 @@
 {
   "name": "widener-stream-overlay-app",
-  "version": "2.5.4",
+  "version": "2.5.5",
   "private": true,
   "description": "Esports stream overlay control app: one install for every team and league profile",
   "main": "main.js",
@@ -22,6 +22,7 @@
     "test:standings:visual": "electron dev/review-standings.js",
     "test:feed": "node dev/test-league-feed.js",
     "test:stats-entrance": "electron dev/test-stats-entrance.js",
+    "test:countdown": "electron dev/test-rl-countdown.js",
     "test:playercams": "node dev/test-playercams.js",
     "test:messiah": "node dev/test-messiah.js",
     "test:messiah:visual": "electron dev/review-messiah.js",

@@ -461,9 +461,10 @@ back on when the setting is off, the score source is Manual, or the app
 closes. On an older game version, hide the HUD in the game (default key H).
 
 The game's own kickoff countdown is part of its HUD, so the board draws one
-while the HUD is hidden: `CountdownBegin` (or `MatchInitialized` for the
-first kickoff) shows 3, then 2 and 1 a second apart, and `RoundStarted` shows
-GO. If `RoundStarted` is missed, GO follows 3.4 s after the countdown began.
+while the HUD is hidden, as plain white text. The game's countdown lasts four
+seconds from `CountdownBegin` (or `MatchInitialized`, if that comes without
+one): 3 at 1 s, 2 at 2 s, 1 at 3 s, and GO on `RoundStarted`, at about 4 s. GO
+shows once, and only on `RoundStarted`. Without it, the number clears at 5 s.
 When the HUD is left on, the board draws no countdown. A HUD hidden by hand in
 the game (key H) is not known to the app, so no countdown is drawn then.
 
@@ -577,6 +578,7 @@ npm run stinger -- lote   # render a profile's stinger video (needs ffmpeg)
 npm run design        # demo server for the broadcast package, http://localhost:4313/showcase
 npm run test:broadcast    # checks against a mock OBS
 npm run test:standings    # standings API, caches, source switches and mock OBS
+npm run test:countdown    # Rocket League kickoff countdown, every profile
 ```
 
 `npm start` uses the installed app's data folders. `STREAM_APP_DATA=<folder>`
