@@ -465,6 +465,10 @@ while the HUD is hidden, as plain white text. The game's countdown lasts four
 seconds from `CountdownBegin` (or `MatchInitialized`, if that comes without
 one): 3 at 1 s, 2 at 2 s, 1 at 3 s, and GO on `RoundStarted`, at about 4 s. GO
 shows once, and only on `RoundStarted`. Without it, the number clears at 5 s.
+Each step settles in with a short fade from a touch larger. A countdown that
+starts over on the exact `CountdownBegin` keeps a 3 that is already up. The
+number comes down at once if the game's HUD comes back (the setting turned off
+mid-kickoff), the match is paused, or the feed drops.
 When the HUD is left on, the board draws no countdown. A HUD hidden by hand in
 the game (key H) is not known to the app, so no countdown is drawn then.
 

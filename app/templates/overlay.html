@@ -580,7 +580,9 @@
   .rl-count{ position:absolute; left:50%; top:420px; transform:translate(-50%,-50%); pointer-events:none;
     opacity:0; transition:opacity .2s; }
   .rl-count.show{ opacity:1; transition:none; }
-  .rl-count b{ display:block; color:#fff; white-space:nowrap;
+  /* Each step lands with a short settle (v2.5.6): it fades in from a touch
+     larger, so the beat reads without any decoration. */
+  .rl-count b{ display:block; color:#fff; white-space:nowrap; transform-origin:50% 55%;
     font-family:'Kanit', system-ui, sans-serif; font-weight:800; font-size:180px; line-height:1;
     text-shadow:0 2px 4px rgba(0,0,0,.55), 0 4px 24px rgba(0,0,0,.45); }
 
@@ -2015,19 +2017,33 @@
   const RL_COUNT_AT = [[3, 1000], [2, 2000], [1, 3000]];
   const RL_COUNT_END_MS = 5000;
   const RL_COUNT_GO_MS = 800;
+  // Each step settles in from this scale (GO a little more), v2.5.6.
+  const RL_COUNT_FROM = 1.14;
+  const RL_COUNT_GO_FROM = 1.3;
   let rlCounting = false;
   let rlCountTimers = [];
   function clearRlCount(){ rlCounting = false; rlCountTimers.forEach(clearTimeout); rlCountTimers = []; }
   function hideRlCount(){ clearRlCount(); $('#rl-count').classList.remove('show'); }
+  function rlCountShowing(){ return $('#rl-count').classList.contains('show') ? $('#rl-count-num').textContent : ''; }
   function showRlCountStep(text){
     const num = $('#rl-count-num');
+    // The step already up stays as it is (a countdown that started over on
+    // the exact event), so it doesn't blink.
+    if(rlCountShowing() === text) return;
     num.textContent = text;
     $('#rl-count').classList.add('show');
-    num.animate([{ opacity:0 }, { opacity:1 }], { duration:120, easing:'ease-out' });
+    const from = text === 'GO' ? RL_COUNT_GO_FROM : RL_COUNT_FROM;
+    num.animate([{ opacity:0, transform:`scale(${from})` }, { opacity:1, transform:'scale(1)' }],
+      { duration:220, easing:'cubic-bezier(.22,1,.36,1)' });
   }
   function startRlCount(ev){
-    hideRlCount();
-    if(!lastState || (lastState.scoreboard || {}).style !== 'rl' || !ev.hudHidden) return;
+    // A countdown that starts over (MatchInitialized, then the exact
+    // CountdownBegin) keeps a 3 that is already up: the new timing puts the
+    // same 3 there next. Anything else is taken down first.
+    const keep = rlCountShowing() === '3' && ev.hudHidden;
+    clearRlCount();
+    if(!keep) $('#rl-count').classList.remove('show');
+    if(!lastState || (lastState.scoreboard || {}).style !== 'rl' || !ev.hudHidden){ hideRlCount(); return; }
     rlCounting = true;
     RL_COUNT_AT.forEach(([n, ms]) => rlCountTimers.push(setTimeout(() => showRlCountStep(String(n)), ms)));
     rlCountTimers.push(setTimeout(hideRlCount, RL_COUNT_END_MS));
@@ -2037,6 +2053,15 @@
     clearRlCount();
     showRlCountStep('GO');
     rlCountTimers.push(setTimeout(hideRlCount, RL_COUNT_GO_MS));
+  }
+  // A countdown the game takes back over (its HUD shown again, say the
+  // operator turned off Hide game HUD mid-kickoff) or holds (a pause) comes
+  // down at once, so two countdowns never stack and a number never hangs
+  // over a paused game. Snapshots after the countdown event carry the HUD
+  // as the game was last told (rlstats.js updates it before the event).
+  function checkRlCount(snap){
+    if(!rlCounting && !rlCountShowing()) return;
+    if(!snap || snap.status !== 'connected' || snap.hudHidden === false || snap.paused) hideRlCount();
   }
 
   // --- Rocket League stats screens ------------------------------------------
@@ -2791,7 +2816,7 @@
             if (BX && had !== !!clipSrc) BX.onState(lastState, lockedView || lastState.mode);
           }
         }
-        if (msg.type === 'rl') { rlSnap = msg.rl; renderRl(); }
+        if (msg.type === 'rl') { rlSnap = msg.rl; checkRlCount(rlSnap); renderRl(); }
         if (msg.type === 'rlSeries') {
           rlSeriesData = msg.series || { games: [] };
           rlScreenState = msg.screen || { screen: 'game', game: -1 };

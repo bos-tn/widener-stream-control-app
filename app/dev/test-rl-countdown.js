@@ -127,8 +127,9 @@ async function main() {
     console.log(`     ${got.map(([t, ms]) => `${t || 'off'} ${(ms / 1000).toFixed(2)}`).join('  ')}`);
 
     got = await kickoff([[-1500, 'MatchInitialized'], [0, 'CountdownBegin'], [GO_MS, 'RoundStarted']], 6200);
-    // The stand-in start may put its 3 up before the exact one restarts it.
-    check(`${id}: an early MatchInitialized does not move the countdown`, near(got.filter(([, ms]) => ms > 100), full), got);
+    // The stand-in start puts its 3 up early; the exact one keeps that 3 up
+    // (no blink) and runs the rest on the game's times (v2.5.6).
+    check(`${id}: an early MatchInitialized does not move the countdown or blink its 3`, near(got, [['3', -500], ...full.slice(1)]), got);
 
     got = await kickoff([[0, 'CountdownBegin'], [20, 'MatchInitialized'], [GO_MS, 'RoundStarted'], [GO_MS + 400, 'RoundStarted']], 6200);
     check(`${id}: both countdown events together, and a repeated RoundStarted, still give one GO`, near(got, full), got);
@@ -143,7 +144,15 @@ async function main() {
       return { bg: s.backgroundColor, border: s.borderBottomWidth, color: s.color, font: s.fontFamily }; })()`);
     check(`${id}: plain white text, no tile`, look.bg === 'rgba(0, 0, 0, 0)' && look.border === '0px' && look.color === 'rgb(255, 255, 255)', look);
 
-    setBoard({ rlHideHud: false });
+    // A pause mid-countdown takes the number down at once (v2.5.6).
+    got = await kickoff([[0, 'CountdownBegin'], [1500, 'MatchPaused'], [2600, 'MatchUnpaused']], 4200);
+    check(`${id}: a pause mid-countdown takes it down`, got.length === 2 && got[0][0] === '3' && got[1][0] === '' && Math.abs(got[1][1] - 1500) <= SLACK_MS, got);
+
+    // The game's HUD back on mid-countdown: the game draws its own, so ours
+    // comes down at once instead of stacking on it (v2.5.6).
+    setTimeout(() => setBoard({ rlHideHud: false }), 2500 + 50);
+    got = await kickoff([[0, 'CountdownBegin'], [GO_MS, 'RoundStarted']], 5200);
+    check(`${id}: the HUD coming back mid-countdown takes ours down`, got.length === 3 && got[1][0] === '2' && got[2][0] === '' && got[2][1] < 3000, got);
     for (let i = 0; i < 50 && (await run('rlSnap.hudHidden')); i++) await pause(50);
     check(`${id}: the game's HUD is back on`, !(await run('rlSnap.hudHidden')), await run('rlSnap'));
     got = await kickoff([[0, 'CountdownBegin'], [GO_MS, 'RoundStarted']], 5200);
