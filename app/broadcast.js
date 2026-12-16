@@ -361,6 +361,24 @@ function createBroadcast(opts) {
   // same ones, so both come from here.
   function reserved() {
     const sb = (getState() || {}).scoreboard || {};
+    const series = (getState() || {}).series;
+    if (['valorant', 'overwatch', 'rivals', 'league', 'siege', 'cod'].includes(sb.style) && series) {
+      const scale = Number(series.scale) || 1;
+      const height = ((series.showHistory ? 222 : 134) + (sb.style === 'rivals' ? 110 : ['overwatch', 'league', 'siege', 'cod'].includes(sb.style) ? 72 : 0)) * scale;
+      const res = { 'top-left': 32, 'top-right': 32, 'bottom-left': profile.broadcast.cameraWindowBottom || 40, 'bottom-right': profile.broadcast.cameraWindowBottom || 40 };
+      if (series.visible !== false) {
+        // Reserve both corners conservatively: insets/scaling can move the
+        // board into a camera's column. The ticker stays below the board.
+        const middle = String(sb.position).startsWith('middle');
+        if (middle && 540 - height / 2 - (Number(series.offsetY) || 0) >= 350) return res;
+        const top = middle || String(sb.position).startsWith('top');
+        const inset = Number(series.offsetY) || 0;
+        const edge = (middle ? Math.max(32, 540 - height / 2 - inset) : (top ? 32 : 96) + inset) + height + 18;
+        res[top ? 'top-left' : 'bottom-left'] = edge;
+        res[top ? 'top-right' : 'bottom-right'] = edge;
+      }
+      return res;
+    }
     const rl = sb.style === 'rl';
     const at = (corner) => !rl && sb.position === corner;
     const topBar = !rl && sb.position === 'top';

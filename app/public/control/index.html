@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Stream Control</title>
 <link rel="stylesheet" href="control.css">
+<link rel="stylesheet" href="series-control.css">
 <link rel="stylesheet" href="broadcast.css">
 <!-- The league's brand (v1.0.0): colours, then window.BRAND for control.js. -->
 <link rel="stylesheet" href="/brand.css">
@@ -241,6 +242,7 @@
           <div class="card-head">
             <h2>Score</h2>
             <span class="card-hint" id="scoreHint"></span>
+            <button class="btn-secondary" type="button" id="boardPreviewBtn">Preview layout</button>
           </div>
           <div class="rl-status" id="rlStatus" hidden>
             <div class="rl-status-line"><span class="dot" id="rlDot"></span><span id="rlText">Rocket League: not connected</span></div>
@@ -250,6 +252,7 @@
               <button class="btn-secondary" type="button" id="rlSwapHintBtn" hidden>Swap sides</button>
             </div>
           </div>
+          <div class="series-controls" id="seriesControls" hidden></div>
           <div class="sb-grid">
             <div class="sb-side" id="sbSideA"></div>
             <div class="sb-side" id="sbSideB"></div>
@@ -724,7 +727,7 @@
         <button class="icon-btn" type="button" data-close aria-label="Close">&times;</button>
       </div>
       <table class="keys">
-        <tr><td><kbd>3</kbd> / <kbd>4</kbd></td><td>Team A / Team B: +1 series win</td></tr>
+        <tr><td><kbd>3</kbd> / <kbd>4</kbd></td><td>Choose Team A / B for result review. On manual and Rocket League boards, award a win immediately.</td></tr>
         <tr><td><kbd>1</kbd> / <kbd>2</kbd></td><td>Team A / Team B: &minus;1 stock</td></tr>
         <tr><td><kbd>Shift</kbd>+<kbd>1</kbd> / <kbd>2</kbd></td><td>Team A / Team B: +1 stock</td></tr>
         <tr><td><kbd>Enter</kbd></td><td>Apply the focused field</td></tr>
@@ -854,7 +857,10 @@
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
+  <script src="series-control.js"></script>
+  <script src="series-setup.js"></script>
   <script src="control.js"></script>
+  <script src="board-preview.js"></script>
   <!-- The Broadcast page (a profile with a broadcast block). -->
   <script src="broadcast.js"></script>
 </body>

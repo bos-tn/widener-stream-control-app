@@ -105,6 +105,10 @@ function openPage(role) {
     check('cameras reported created', b1.cameras && b1.cameras.crowd === 'created' && b1.cameras.room === 'created', b1.cameras);
     check('build names each camera source', b1.cameraSources.crowd.input === 'WU-cam-crowd' && b1.cameraSources.crowd.kind === 'device', b1.cameraSources);
     check('Studio Mode is off unless ticked', mock.state.studioMode === false && (await j('/api/prefs')).prefs.studioMode === false);
+    // Every overlay page draws at four times OBS's rate (60 here), so OBS
+    // never shows a frame twice in the ticker's crawl.
+    const pageRates = () => Object.values(mock.state.inputs).filter((i) => /\/overlay\?view=/.test(i.settings.url || '')).map((i) => [i.settings.fps_custom, i.settings.fps]);
+    check('pages draw at 240 on a 60 fps canvas', pageRates().length === want.length + 1 && pageRates().every(([on, fps]) => on === true && fps === 240), pageRates());
     // The week runs between two local midnights, whatever the clocks do in it
     // (2026-11-01 and 2027-03-14 are the US changes).
     const { weekOf } = require('../broadcast');
@@ -240,6 +244,7 @@ function openPage(role) {
     Object.assign(mock.state.video, { baseWidth: 1280, baseHeight: 720, outputWidth: 1280, outputHeight: 720, fpsNumerator: 30000, fpsDenominator: 1001 });
     await send('/api/obs/build-scenes');
     check('scenes built on a 720p canvas', mock.state.inputs['WU-src-brb'].settings.width === 1280 && pageOf('WU: Be Right Back', 'WU-src-brb').sceneItemTransform.boundsHeight === 720);
+    check('a rebuild sets pages to 4x a 29.97 canvas', pageRates().every(([on, fps]) => on === true && fps === 120), pageRates());
     v = await video();
     check('720p at 29.97 reads as low', !v.ok && v.base.w === 1280 && v.output.h === 720 && v.fps === 29.97 && !v.locked, v);
     mock.state.streaming = true;
@@ -253,6 +258,7 @@ function openPage(role) {
     // Every scene's page, and the Caster Cam's background page.
     check('pages follow the canvas', raised.refitted === mock.sceneNames().length + 1 && mock.state.inputs['WU-src-brb'].settings.width === 1920 && mock.state.inputs['WU-src-brb'].settings.height === 1080 && brb.boundsWidth === 1920 && brb.boundsHeight === 1080, [raised.refitted, brb]);
     check('a page keeps its address', mock.state.inputs['WU-src-brb'].settings.url === `http://localhost:${PORT}/overlay?view=brb`);
+    check('pages follow the frame rate', pageRates().every(([on, fps]) => on === true && fps === 240), pageRates());
     check('cameras follow the canvas', pageOf('WU: Crowd Cam', 'WU-cam-crowd').sceneItemTransform.boundsWidth === 1920 && pageOf('WU: Crowd Cam', 'WU-cam-crowd').sceneItemTransform.boundsHeight === 1080, pageOf('WU: Crowd Cam', 'WU-cam-crowd').sceneItemTransform);
     check('caster background page follows the canvas', mock.state.inputs['WU-src-cam-caster-back'].settings.width === 1920 && pageOf('WU: Caster Cam', 'WU-src-cam-caster-back').sceneItemTransform.boundsHeight === 1080);
     // A larger canvas scaled down: only the output size is under.
@@ -366,7 +372,7 @@ function openPage(role) {
     let room = await camRow('room');
     check('a page link makes a browser source', l1.ok && l1.link === pageUrl('live') && l1.applied === 'created' && kindOf('WU-netcam-room') === 'browser_source' && !mock.state.inputs['WU-cam-room'], [l1, Object.keys(mock.state.inputs).filter((n) => /room/.test(n))]);
     const pageSettings = mock.state.inputs['WU-netcam-room'].settings;
-    check('it shows the link, restyled, sound through OBS', pageSettings.url === pageUrl('live') && /#message/.test(pageSettings.css) && /object-fit: cover/.test(pageSettings.css) && pageSettings.reroute_audio === true && pageSettings.shutdown === false, pageSettings);
+    check('it shows the link, restyled, sound through OBS', pageSettings.url === pageUrl('live') && /#message/.test(pageSettings.css) && /object-fit: cover/.test(pageSettings.css) && pageSettings.reroute_audio === true && pageSettings.shutdown === false && pageSettings.fps_custom === undefined, pageSettings);
     check('camera scene: the page source under the overlay', JSON.stringify(sceneItems('WU: Comp Room')) === JSON.stringify(['WU-netcam-room', 'WU-src-cam-room']), sceneItems('WU: Comp Room'));
     check('scoreboard: its window is there, off', mock.items('WU: Gameplay/Scoreboard').some((i) => i.sourceName === 'WU-netcam-room' && i.sceneItemEnabled === false) && !sceneItems('WU: Gameplay/Scoreboard').includes('WU-cam-room'), sceneItems('WU: Gameplay/Scoreboard'));
     check('status: a page, built, sending', room.kind === 'page' && room.exists && room.window && room.link === pageUrl('live') && room.live && room.live.state === 'live', room);

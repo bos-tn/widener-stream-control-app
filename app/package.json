@@ -1,6 +1,6 @@
 {
   "name": "widener-stream-overlay-app",
-  "version": "2.5.6",
+  "version": "2.6.0",
   "private": true,
   "description": "Esports stream overlay control app: one install for every team and league profile",
   "main": "main.js",
@@ -27,7 +27,11 @@
     "test:messiah": "node dev/test-messiah.js",
     "test:messiah:visual": "electron dev/review-messiah.js",
     "test:headlines": "electron dev/test-headline-motion.js",
-    "test:profile-lock": "electron dev/test-profile-lock.js"
+    "test:profile-lock": "electron dev/test-profile-lock.js",
+    "design:scoreboard": "node dev/scoreboard-demo.js",
+    "test:series": "node dev/test-series.js",
+    "test:series:visual": "electron dev/review-series.js",
+    "test:rl-reset": "node dev/test-rl-reset.js"
   },
   "dependencies": {
     "electron-updater": "^6.8.9",
@@ -50,6 +54,8 @@
       "main.js",
       "picker-preload.js",
       "server.js",
+      "series.js",
+      "series-rules.js",
       "necc.js",
       "standings.js",
       "league-standings.js",
@@ -63,7 +69,8 @@
       "icons/**/*",
       "public/**/*",
       "profiles/**/*",
-      "!profiles/*/local.json"
+      "!profiles/*/local.json",
+      "!profiles/lote/assets/fonts/*.ttf"
     ],
     "win": {
       "target": "nsis",

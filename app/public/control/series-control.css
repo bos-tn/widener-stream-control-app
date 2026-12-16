@@ -1,0 +1,40 @@
+.series-controls[hidden]{display:none!important}.series-summary{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center;margin:14px 0 18px}.series-team{display:flex;gap:10px;align-items:center;min-width:0}.series-team:last-child{flex-direction:row-reverse;text-align:right}.series-team img{width:34px;height:34px;object-fit:contain}.series-team span{font-weight:700;overflow-wrap:anywhere}.series-team b{font-size:34px;line-height:1}.series-summary small{text-align:center;color:var(--muted);font-size:11px;letter-spacing:.1em}.series-status{font-weight:700;margin-bottom:12px}.series-controls .field-row{flex-wrap:wrap}.series-controls .field-row label{min-width:110px}.series-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.series-controls .muted-note{margin:8px 0 12px}.series-result{border-top:1px solid var(--border,#354257);margin-top:16px;padding-top:12px}.series-history{display:grid;gap:8px;margin-top:12px;max-height:320px;overflow:auto}.series-map-row{display:flex;gap:10px;align-items:center;padding:10px;background:rgba(128,145,174,.08);border-radius:6px}.series-map-row.current{outline:1px solid var(--accent,#4b86ca)}.series-map-row .series-map-copy{flex:1;min-width:0;overflow-wrap:anywhere}.series-map-row small{display:block;color:var(--muted);margin-top:3px}.series-map-row button{padding:6px 9px}.series-error{color:#ffb1a7;min-height:1.2em}.series-controls input[type=number]{min-width:0;width:100%}.series-controls details{margin:14px 0}.series-controls summary{cursor:pointer;font-weight:600}.series-review{border:1px solid #c79745;padding:12px;margin-bottom:12px;border-radius:6px}.series-controls button:disabled{opacity:.45;cursor:default}
+@media(max-width:450px){.series-team{gap:6px}.series-team img{width:25px;height:25px}.series-team b{font-size:28px}.series-summary{gap:6px}.series-map-row{flex-wrap:wrap}}
+.series-controls>label,.series-result>label{display:flex;flex-direction:column;gap:6px;font-size:.8rem;color:var(--muted)}
+.series-controls [hidden]{display:none!important}.series-map-row select{max-width:140px}.series-controls #seriesOverwatch{border-left:3px solid var(--accent,#4b86ca);padding-left:12px}
+@media(max-width:450px){.series-map-row .series-map-copy{flex-basis:100%}}
+.series-controls details label{display:flex;flex-direction:column;gap:6px;margin:8px 0}.series-controls details label.checkbox{flex-direction:row}.series-controls label.grow{min-width:0;flex-basis:180px}.series-controls input,.series-controls select{max-width:100%;box-sizing:border-box}.series-controls details>button{margin-top:8px}
+
+.series-team span{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.25; }
+.series-team b{ margin-left:auto; font-variant-numeric:tabular-nums; }
+.series-team:last-child b{ margin:0 auto 0 0; }
+.series-summary small{ font-size:.68rem; }
+.series-identity{ min-width:0; }
+.series-identity em{ display:block; font-style:normal; font-size:.72rem; margin-top:4px; color:var(--muted); }
+.series-desk{ --phase:var(--brand-accent); padding:14px; background:var(--panel-2); border:1px solid var(--panel-border); border-radius:10px; }
+[data-phase=playing] .series-desk{ --phase:var(--ok); }
+:is([data-phase=paused],[data-phase=review]) .series-desk{ --phase:var(--attention); }
+.series-phase,.series-switches{ display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; }
+.series-phase b{ font-size:.72rem; text-transform:uppercase; letter-spacing:.07em; color:var(--phase); display:flex; gap:7px; align-items:center; }
+.series-phase b::before{ content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+#seriesStatus{ font-weight:700; overflow-wrap:anywhere; }
+#seriesCue{ color:var(--muted); font-size:.85rem; line-height:1.45; margin:6px 0 0; overflow-wrap:anywhere; }
+.series-switches{ padding-top:10px; border-top:1px solid var(--panel-border); }
+.series-switches label,#seriesWarning{ font-size:.8rem; }
+#seriesWarning{ margin-left:auto; color:var(--attention); }
+.series-actions button{ padding:8px 11px; }
+#seriesUndo{ margin-left:auto; color:var(--muted); }
+.series-error:empty{ display:none; }
+.series-error:not(:empty){ padding:10px; margin-top:10px; border-left:3px solid var(--bad); background:#e5484d12; }
+.series-controls > details{ border-bottom:1px solid var(--panel-border); margin:0; padding:13px 0; }
+.series-controls summary{ font-size:.9rem; }
+.series-controls details[open]>summary{ margin-bottom:10px; color:var(--brand-accent); }
+.series-controls .series-result{ border:0; padding:0; margin:0; }
+#seriesResultPreview{ color:var(--text); padding:10px; border-radius:6px; background:var(--tint); overflow-wrap:anywhere; }
+#seriesSides{ margin-top:12px; }
+#seriesSides>label{ display:grid; font-size:.8rem; gap:6px; color:var(--muted); margin-bottom:10px; }
+.series-controls .field-row{ margin-bottom:8px; }
+.series-controls .series-map-row{ flex-wrap:wrap; }
+.series-controls .series-map-copy{ flex-basis:140px; }
+.series-controls #seriesOverwatch{ border-color:var(--brand-primary); }
+.series-controls .series-map-row.current{ outline-color:var(--brand-accent); outline-offset:-1px; }

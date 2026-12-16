@@ -1,0 +1,84 @@
+/* The same stage is rendered in OBS and in the private placement preview.
+   Keep the fixed row heights within broadcast.js's camera reservations. */
+.sb-view.managed-series :is(.sb,.sbc),.val-board[hidden],.val-board [hidden]{ display:none!important; }
+.val-board{
+  --accent:var(--brand-accent,#f0b310);
+  --paper:var(--brand-panel,#13223a);
+  position:absolute; box-sizing:border-box; width:560px; color:#f5f7fb;
+  background:var(--brand-panel-dark,#0c1421); font:700 14px/1.15 'Inter',system-ui,sans-serif;
+  box-shadow:0 5px 18px #0007; font-variant-numeric:tabular-nums;
+  overflow:hidden; text-transform:uppercase;
+}
+.val-board *{ box-sizing:border-box; }
+.val-board :is(b,small,span,.series-edition){ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.val-kicker,.val-context,.ow-mode,.ow-bans{
+  display:flex; justify-content:space-between; align-items:center; gap:12px;
+  padding:0 14px; letter-spacing:.045em;
+}
+.val-kicker{ height:28px; border-top:3px solid var(--accent); font-size:12px; font-weight:800; background:var(--paper); }
+.val-kicker b,.ow-mode span{ flex:none; }
+.val-kicker .point{ color:var(--accent); }
+.val-match{ height:70px; display:grid; grid-template-columns:minmax(0,1fr) 52px 52px minmax(0,1fr); }
+.val-team{
+  display:flex; min-width:0; align-items:center; gap:11px; padding:6px 14px;
+  border-bottom:4px solid var(--team-color); background:linear-gradient(110deg,var(--team-wash),transparent);
+}
+.val-team.right{ flex-direction:row-reverse; text-align:right; background:linear-gradient(250deg,var(--team-wash),transparent); }
+.val-team img{ width:42px; height:42px; object-fit:contain; flex:none; }
+.val-team-copy{ min-width:0; display:flex; flex-direction:column; gap:5px; }
+.val-team-name{ font-size:26px; font-weight:850; letter-spacing:.015em; }
+.val-team-role,.val-progress{ display:flex; align-items:center; gap:8px; min-height:12px; font-size:11px; letter-spacing:.05em; }
+.val-progress{ gap:4px; }
+.right :is(.val-team-role,.val-progress){ flex-direction:row-reverse; }
+.val-progress i{ height:6px; width:12px; background:currentColor; opacity:.24; }
+.val-progress i.won{ opacity:1; }
+.val-score{
+  font-size:42px; font-weight:850; display:grid; place-items:center; line-height:1;
+  background:#ffffff10; border-bottom:4px solid var(--team-color);
+}
+.val-score+.val-score{ box-shadow:inset 1px 0 #ffffff20; }
+.val-board .val-score.winner{ background:var(--accent); color:var(--brand-accent-ink,#101927); }
+.val-context{ height:34px; background:#0004; }
+.val-context span{ max-width:48%; flex:none; font-size:12px; color:#c6d5e9; font-weight:800; }
+.val-context[data-phase=playing] span{ color:#71e7be; }
+.val-context.paused span,.val-context[data-phase=review] span{ color:#ffcb7e; }
+.val-context.final span{ color:var(--accent); }
+.ow-mode{ height:30px; background:var(--accent); color:var(--brand-accent-ink,#101927); }
+.ow-mode span{ font-size:12px; }
+.ow-bans{ height:34px; background:#1c2a40; color:#e3ebfc; font-size:12px; }
+.ow-bans span{ min-width:0; max-width:50%; }
+.series-edition{ height:30px; line-height:30px; padding:0 14px; background:var(--paper); color:#d6dfec; font-size:13px; letter-spacing:.04em; }
+.val-history{ height:88px; display:flex; gap:5px; padding:7px; background:var(--paper); border-top:1px solid #ffffff20; }
+.val-map{
+  flex:1; min-width:0; padding:0 8px; background:#0003; border-top:3px solid transparent;
+  display:flex; flex-direction:column; justify-content:center; gap:4px;
+}
+.val-map.won{ border-color:var(--result-color); background:linear-gradient(180deg,color-mix(in srgb,var(--result-color) 28%,transparent),#0003); }
+.val-map.current{ border-color:var(--accent); background:#ffffff10; }
+.val-map.current span{ color:var(--accent); }
+.val-map.void{ opacity:.55; }
+.val-map small{ font-size:11px; letter-spacing:.04em; color:#bdcce0; }
+.val-map b{ font-size:16px; }
+.val-map span{ font-size:13px; }
+.val-history:has(:nth-child(7)) .val-map{ padding:0 5px; }
+.val-history:has(:nth-child(7)) .val-map b{ font-size:14px; }
+.val-history:has(:nth-child(7)) .val-map span{ font-size:11px; }
+
+/* Per-game treatments share the same baseline so a HUD swap stays aligned. */
+.ow-board{ border-radius:6px; }
+.ow-board .val-kicker{ border-top:0; border-left:5px solid var(--accent); }
+.ow-board .val-match{ background:#edf1f6; }
+.ow-board .val-team{ color:#142238; }
+.ow-board .val-score{ background:#152135; }
+.ow-board .val-context{ background:#132034; }
+:is(.mr-board,.r6-board,.cod-board){ border-left:4px solid var(--accent); }
+:is(.mr-board,.r6-board,.cod-board) .val-kicker{ border-top:0; }
+.mr-board .val-team-name{ font-style:italic; }
+.mr-board .ow-bans{ height:38px; }
+.mr-board .mr-locks{ color:#b7ead9; border-top:1px solid #ffffff18; background:#102923; }
+.lol-board{ border-radius:5px; }
+.lol-board .val-score{ font-family:Georgia,serif; }
+.r6-board .val-team-name{ font-weight:900; letter-spacing:.03em; }
+.r6-board .series-edition,.cod-board .ow-mode{ border-top:1px solid #ffffff28; }
+.cod-board .ow-mode{ background:var(--paper); color:#f5f7fb; }
+.cod-board .series-edition{ color:#c4d1c0; background:#101c20; }

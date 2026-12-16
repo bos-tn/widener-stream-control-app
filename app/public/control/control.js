@@ -893,6 +893,7 @@ neccFetchBtn.addEventListener('click', async () => {
     const res = await fetch('/api/necc/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Import failed');
+    if (window.seriesPanel?.supports(state) && !await window.seriesPanel.newMatch(data.bestOf)) return;
     rosters.A = importToRoster(data.teams[0]);
     rosters.B = importToRoster(data.teams[1]);
     rosterDirty.A = rosterDirty.B = false;
@@ -1193,6 +1194,8 @@ function matchData() {
     countdownMode: s.countdownMode, logo: s.logo, clip: s.clip, montage: s.montage, layout: s.layout,
     postMatchSec: s.postMatchSec, neccUrls: s.neccUrls, leagueMatch: s.leagueMatch || null, neccLink: neccUrlInput.value.trim(),
   };
+  if (window.seriesPanel?.supports(s)) out.seriesSetup = { game: s.game, config: s.series.config,
+    maps: s.series.maps.filter((m) => m.status !== 'void').map(({ slot, name, mode, picker, sideChooser, blueTeam }) => ({ slot, name, mode, picker, sideChooser, blueTeam })) };
   if (s.countdownMode === 'at') out.end = s.end; else out.durationSec = s.durationSec;
   return out;
 }
@@ -1211,10 +1214,12 @@ $id('matchSaveBtn').addEventListener('click', async (e) => {
     flashText(btn, 'Save failed', 'Save');
   }
 });
-$id('matchLoadBtn').addEventListener('click', () => {
+$id('matchLoadBtn').addEventListener('click', async () => {
   const m = library.matches.find((x) => x.id === matchSelect.value);
   if (!m) return;
   const d = { ...(m.data || {}) };
+  const seriesSetup = d.seriesSetup; delete d.seriesSetup;
+  if (window.seriesPanel?.supports(state) && !await window.seriesPanel.newMatch(d.scoreboard?.bestOf)) return;
   neccUrlInput.value = d.neccLink || '';
   delete d.neccLink;
   // v1 saved matches keep the league graphic links under another name.
@@ -1223,6 +1228,9 @@ $id('matchLoadBtn').addEventListener('click', () => {
   matchNameInput.value = m.name;
   rosterDirty.A = rosterDirty.B = false;
   send(d);
+  if (seriesSetup) {
+    if (!await window.seriesPanel.loadSetup(seriesSetup)) { toast('Match loaded; review series setup before starting.'); return; }
+  }
   ['A', 'B'].forEach((L) => { rosters[L] = stateTeam(L); renderRosterEditor(L); });
   afterLocalChange();
   toast(`Loaded: ${m.name}`);
@@ -1293,6 +1301,7 @@ const SCORE_KEYS = { A: { lose: '1', undo: 'Shift+1', win: '3' }, B: { lose: '2'
 function buildScoreSide(t) {
   const k = SCORE_KEYS[t];
   $id('sbSide' + t).innerHTML = `
+    <div class="sb-perspective"><span id="sbLane${t}"></span><b id="sbPressure${t}"></b></div>
     <div class="sb-side-head"><img class="sb-side-logo" id="sbLogo${t}" alt="" hidden><span class="sb-side-name" id="sbName${t}">Team ${t}</span><b class="sb-score-big" id="sbScore${t}">0</b></div>
     <button class="sb-win-big" type="button" data-sb="win" data-team="${t}"><span id="sbWin${t}">Won game</span><kbd>${k.win}</kbd></button>
     <div class="sb-score-row">
@@ -1410,6 +1419,13 @@ function renderOrderList(t, crewSize, stocksEach, lost) {
 
 function renderScorePanel() {
   const s = sb();
+  window.boardPreview?.refresh();
+  const managed = !!window.seriesPanel?.supports(state);
+  if (window.seriesPanel) window.seriesPanel.render(state);
+  scorePanel.querySelector('.sb-grid').hidden = managed;
+  scorePanel.querySelector('.sb-actions').hidden = managed;
+  sbBestOfInput.disabled = managed;
+  $id('sbUnitInput').disabled = managed;
   const isRl = s.style === 'rl';
   const showStocks = s.showStocks && !isRl;
   const crewSize = clampInt(s.crewSize, 1, 8, 4), stocksEach = clampInt(s.stocksEach, 1, 5, 3);
@@ -1419,11 +1435,11 @@ function renderScorePanel() {
   $id('sbStockFields').style.display = showStocks ? '' : 'none';
   $id('sbRefillBtn').style.display = showStocks ? '' : 'none';
   $id('sbRlFields').style.display = isRl ? '' : 'none';
-  $id('sbShowStocksField').style.display = isRl ? 'none' : '';
+  $id('sbShowStocksField').style.display = isRl || managed ? 'none' : '';
   $id('sbPositionField').style.visibility = isRl ? 'hidden' : '';
   // Only a game with a live scoreboard of its own offers the choice.
   const preset = (games.find((g) => g.id === (state && state.game)) || {}).scoreboard || {};
-  $id('sbStyleField').style.display = isRl || (preset.style && preset.style !== 'standard') ? '' : 'none';
+  $id('sbStyleField').style.display = !managed && (isRl || (preset.style && preset.style !== 'standard')) ? '' : 'none';
   const need = Math.ceil(clampInt(s.bestOf, 1, 9, 3) / 2);
   $id('scoreHint').textContent = `${s.round ? s.round + ' · ' : ''}Best of ${s.bestOf || 3}, first to ${need}`;
   ['A', 'B'].forEach((t) => {
@@ -1436,6 +1452,17 @@ function renderScorePanel() {
     if (team.logoUrl) { logo.src = mediaUrl(team.logoUrl); logo.hidden = false; } else logo.hidden = true;
     const lost = Math.min(s['lost' + t] || 0, total);
     const left = total - lost;
+    const first = (s.swap ? 'B' : 'A') === t;
+    const location = isRl ? (first ? 'Blue · left' : 'Orange · right') :
+      !s.position || s.position === 'top' ? (first ? 'Left' : 'Right') : first ? 'Top' : 'Bottom';
+    const other = t === 'A' ? 'B' : 'A';
+    const won = s['score' + t] || 0, against = s['score' + other] || 0;
+    $id('sbLane' + t).textContent = 'Team ' + t + ' · ' + location;
+    $id('sbPressure' + t).textContent = won >= need ? 'Series won' : against >= need ? '' :
+      showStocks && left === 1 ? 'Last stock' : showStocks && !left ? 'Out' :
+      showStocks && s['lost' + other] >= total ? 'Check winner' :
+      need > 1 && won === need - 1 ? 'Match point' : '';
+    side.classList.toggle('last-stock', showStocks && left === 1);
     $id('sbName' + t).textContent = team.name || `Team ${t}`;
     $id('sbStock' + t).innerHTML = `<span><b>${left}</b> / ${total} stocks left</span>`;
     $id('sbScore' + t).textContent = String(s['score' + t] || 0);
@@ -1443,15 +1470,17 @@ function renderScorePanel() {
     $id('sbWin' + t).textContent = `Won ${unit.toLowerCase()}`;
     const on = $id('sbOn' + t);
     const idx = Math.floor(lost / stocksEach);
-    // The order list below says who is on stage, when it has that player.
-    on.hidden = left > 0 && !!team.players[idx];
+    // Keep the active player beside the operator's stock buttons, even in
+    // a long roster where the corresponding order row is off screen.
     if (left <= 0) {
       on.textContent = 'Out of stocks';
     } else {
       const p = team.players[idx] || {};
       const name = p.gamertag || p.name || `Player ${idx + 1}`;
-      on.innerHTML = 'On stage: <b></b>';
-      on.querySelector('b').textContent = `${name} (${stocksEach - (lost % stocksEach)} left)`;
+      const next = team.players[idx + 1] || {};
+      on.innerHTML = '<b></b><span></span>';
+      on.querySelector('b').textContent = `${name} · ${stocksEach - (lost % stocksEach)} left`;
+      on.querySelector('span').textContent = idx + 1 < crewSize ? 'Next · ' + (next.gamertag || next.name || 'Player ' + (idx + 2)) : 'Last player';
     }
     if (showStocks) renderOrderList(t, crewSize, stocksEach, lost);
     scorePanel.querySelector(`[data-sb="lose"][data-team="${t}"]`).disabled = left <= 0;
@@ -1480,14 +1509,21 @@ function renderScorePanel() {
   ['sbRlColorsInput', 'rlGameColors'], ['sbRlStatsInput', 'rlAutoStats'], ['sbRlHudInput', 'rlHideHud']]
   .forEach(([id, key]) => onCommit($id(id), (el) => ({ scoreboard: { [key]: el.checked } })));
 
-function sendScore(counters) {
+function sendScore(counters, command) {
   if (!wsOpen()) { toast('App connection lost. Score not changed.'); return; }
-  ws.send(JSON.stringify({ type: 'score', scoreboard: counters }));
+  ws.send(JSON.stringify(command || { type: 'score', scoreboard: counters }));
+  if (command) return; // The server applies each Rocket League click to its latest score.
   mergeLocal({ scoreboard: counters });
   renderScorePanel();
 }
 
 function scoreAction(action, t, btn) {
+  if (window.seriesPanel?.supports(state)) {
+    if (action === 'swap') window.seriesPanel.command('swap');
+    else if (action === 'win') window.seriesPanel.pickWinner(t);
+    else toast('Use the map controls to record or correct a map result.');
+    return;
+  }
   const s = sb();
   const total = clampInt(s.crewSize, 1, 8, 4) * clampInt(s.stocksEach, 1, 5, 3);
   const out = {};
@@ -1503,16 +1539,22 @@ function scoreAction(action, t, btn) {
     case 'refill': Object.assign(out, { lostA: 0, lostB: 0 }); break;
     case 'swap': out.swap = !s.swap; break;
     case 'reset':
-      if (btn && !armed(btn, 'Reset score')) return;
+      if (btn && !armed(btn, 'Reset score')) {
+        if (s.style === 'rl') showRlNote('Reset clears game stats and skips the current match. Use +/− to correct wins during play.');
+        return;
+      }
       Object.assign(out, { scoreA: 0, scoreB: 0, lostA: 0, lostB: 0, swap: false });
-      // A new match also starts a new Rocket League series record.
-      if (wsOpen()) ws.send(JSON.stringify({ type: 'rlSeriesReset' }));
       break;
     default: return;
   }
   if (t) {
     const side = $id('sbSide' + t);
     side.classList.remove('flash'); void side.offsetWidth; side.classList.add('flash');
+  }
+  if (state.game === 'rl' || s.style === 'rl') {
+    if (action === 'reset') return sendScore(out, { type: 'rlSeriesReset' });
+    const op = { 'score+': 'point', 'score-': 'unpoint', win: 'win', swap: 'swap' }[action];
+    if (op) return sendScore(out, { type: 'rlScore', team: t, action: op });
   }
   sendScore(out);
 }
@@ -1581,15 +1623,19 @@ function renderRlStatus() {
   if (connected && rlSnap.inMatch) {
     dot = 'connected';
     const [blue, orange] = rlSnap.teams;
-    text = `In a match: Blue ${blue ? blue.score : 0} - ${orange ? orange.score : 0} Orange, ${fmtClock(rlSnap.clock, rlSnap.overtime)}`;
+    const phase = rlSnap.replay ? 'Replay' : rlSnap.paused ? 'Paused' : rlSnap.overtime ? 'Overtime' : 'Live';
+    text = `${phase} · Blue ${blue?.score ?? '–'} – ${orange?.score ?? '–'} Orange · ${fmtClock(rlSnap.clock, rlSnap.overtime)}`;
     const notes = [];
+    const player = rlSnap.players.find((p) => p.key === rlSnap.target);
+    if (player && !rlSnap.replay) notes.push('Watching ' + player.name + '.');
     if (rlSnap.hudHidden) notes.push('Game HUD: hidden.');
     if (!rlSnap.target) notes.push('No spectated player: boost meter hidden.');
+    notes.push(sb().rlAutoSeries === false ? 'Count wins manually.' : 'Wins counted automatically.');
     sub = notes.join(' ');
   } else if (connected) {
     dot = 'connected';
     text = 'Rocket League: connected';
-    sub = 'No active match.';
+    sub = rlSnap.waitingForGame ? 'Score reset. Waiting for the next game. Manual wins will carry forward.' : 'No active match.';
   } else {
     dot = 'warn';
     text = 'Rocket League: waiting';
@@ -1651,7 +1697,7 @@ function renderRlScreenBtns() {
   list.forEach((g, i) => {
     const o = document.createElement('option');
     o.value = String(i);
-    o.textContent = `Game ${i + 1}: ${g.goals[0]}-${g.goals[1]}`;
+    o.textContent = `Game ${g.number || i + 1}: ${g.goals[0]}-${g.goals[1]}`;
     rlGamePick.appendChild(o);
   });
   const want = rlScreen.screen === 'game' && rlScreen.game >= 0 ? rlScreen.game : (prev !== '' && Number(prev) < list.length ? Number(prev) : list.length - 1);
@@ -2173,7 +2219,9 @@ function connect() {
       }
     }
     if (msg.type === 'state') {
+      const hadSeries = window.seriesPanel?.supports(state);
       state = msg.data;
+      if (firstState || hadSeries !== window.seriesPanel?.supports(state)) renderRemoteList();
       ['A', 'B'].forEach(syncRoster);
       renderAll();
       // A first visit opens on Match until both teams are picked.
@@ -2197,9 +2245,11 @@ function connect() {
     if (msg.type === 'rl') {
       const was = rlSnap;
       rlSnap = msg.rl;
+      if (rlSnap?.waitingForGame && !was?.waitingForGame) { clearTimeout(rlNoteTimer); rlNote = ''; }
+      window.boardPreview?.tick();
       // Snapshots arrive up to 30 times a second; the status box only needs
       // redrawing when something it shows has changed.
-      const key = (s) => (s ? [s.status, s.inMatch, s.clock, s.overtime, s.target, s.hudHidden, (s.teams || []).map((t) => t.score).join('-'), (s.players || []).map((p) => p.team + p.name).join()].join('|') : '');
+      const key = (s) => (s ? [s.status, s.inMatch, s.waitingForGame, s.clock, s.overtime, s.replay, s.paused, s.target, s.hudHidden, (s.teams || []).map((t) => t.score).join('-'), (s.players || []).map((p) => p.team + p.name).join()].join('|') : '');
       if (key(was) !== key(rlSnap)) renderRlStatus();
     }
     if (msg.type === 'music') renderMusic(msg.music);
@@ -2381,7 +2431,7 @@ function isTypingTarget(el) {
   if (el.tagName !== 'INPUT') return false;
   return !['checkbox', 'radio', 'button', 'submit', 'color', 'file', 'range'].includes(el.type);
 }
-function popupOpen() { return !$id('shortcutsModal').hidden || !teamSheet.hidden || !$id('wizard').hidden; }
+function popupOpen() { return !!document.querySelector('dialog[open]') || !$id('shortcutsModal').hidden || !teamSheet.hidden || !$id('wizard').hidden; }
 
 document.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
@@ -2825,7 +2875,8 @@ function renderRemoteList() {
   const base = `${location.origin}/api/remote/`;
   const actions = [
     ...sceneList.map((s) => [`Cut to ${s.scene.replace(/^[^:]+:\s*/, '')}`, `scene/${s.key.replace(/^necc:/, 'necc-')}`]),
-    ...Object.keys(REMOTE_LABELS).filter((p) => !p.startsWith('stats/') || sceneList.some((s) => s.key === 'stats')).map((p) => [REMOTE_LABELS[p], p]),
+    ...Object.keys(REMOTE_LABELS).filter((p) => !p.startsWith('score/') || !window.seriesPanel?.supports(state))
+      .filter((p) => !p.startsWith('stats/') || sceneList.some((s) => s.key === 'stats')).map((p) => [REMOTE_LABELS[p], p]),
   ];
   list.innerHTML = '';
   actions.forEach(([label, p]) => {

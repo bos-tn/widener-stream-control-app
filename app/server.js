@@ -11,6 +11,8 @@ const { createMontages } = require('./montages');
 const { createRlStats } = require('./rlstats');
 const { profileId, loadProfile, loadSelectableProfile, listProfiles, listProfileCards, clientBrand, brandCss } = require('./profile');
 const { createBroadcast } = require('./broadcast');
+const seriesEngine = require('./series');
+const seriesRules = require('./series-rules');
 
 const TEMPLATES_DIR = path.join(__dirname, 'templates');
 const CONTROL_DIR = path.join(__dirname, 'public', 'control');
@@ -32,9 +34,9 @@ const OVERLAY_ASSETS_DIR = path.join(__dirname, 'public', 'overlay-assets');
 function pageStamps(profile) {
   const profileFile = path.join(profile.dir, 'profile.json');
   return {
-    overlay: pageStamp([path.join(TEMPLATES_DIR, 'overlay.html'), path.join(OVERLAY_ASSETS_DIR, 'bx.js'), path.join(OVERLAY_ASSETS_DIR, 'bx.css'),
+    overlay: pageStamp([path.join(TEMPLATES_DIR, 'overlay.html'), path.join(OVERLAY_ASSETS_DIR, 'series-board.js'), path.join(OVERLAY_ASSETS_DIR, 'series-board.css'), path.join(OVERLAY_ASSETS_DIR, 'bx.js'), path.join(OVERLAY_ASSETS_DIR, 'bx.css'),
       profile.theme, profile.themeScript, profileFile]),
-    panel: pageStamp(['index.html', 'control.js', 'control.css', 'broadcast.js', 'broadcast.css'].map((f) => path.join(CONTROL_DIR, f)).concat(profileFile)),
+    panel: pageStamp(['index.html', 'control.js', 'control.css', 'board-preview.js', 'series-control.js', 'series-setup.js', 'series-control.css', 'broadcast.js', 'broadcast.css'].map((f) => path.join(CONTROL_DIR, f)).concat(profileFile)),
   };
 }
 
@@ -86,7 +88,7 @@ function defaultViewText(bx) {
 // the boost meter. The rl* flags turn its parts on and off; rlHideHud has the
 // app turn the game's own HUD off for a spectator while the board is in use.
 const SCOREBOARD_POSITIONS = ['top', 'top-left', 'top-right', 'middle-left', 'middle-right', 'bottom-left', 'bottom-right'];
-const SCOREBOARD_STYLES = ['standard', 'rl'];
+const SCOREBOARD_STYLES = ['standard', 'rl', 'valorant', 'overwatch', 'rivals', 'league', 'siege', 'cod'];
 function defaultScoreboard() {
   return {
     round: '',
@@ -294,11 +296,29 @@ function createServer(port, opts = {}) {
   // { live, draft } shape, both the same, so an older version can still read
   // it after a downgrade.
   function savePersisted() {
-    writeJsonSafe(stateFile, { live: state, draft: state });
+    writeJsonSafe(stateFile, { live: state, draft: state, seriesUndo });
   }
   const persisted = readJsonSafe(stateFile) || {};
   // From a v1 file, what was on stream (live) is the state to keep.
   let state = normalizeLoaded(persisted.live, PROFILE) || normalizeLoaded(persisted.draft, PROFILE) || initialState(PROFILE);
+  let seriesUndo = Array.isArray(persisted.seriesUndo) ? persisted.seriesUndo.slice(-20) : [];
+  const managedSeries = () => !!seriesEngine.gameRules(state.game) && !!state.series;
+  function projectSeries() {
+    state.series.config = { ...seriesRules.defaults(state.game), ...state.series.config };
+    const wins = seriesEngine.scores(state.series);
+    state.series.canUndo = seriesUndo.length > 0;
+    state.series.rules = seriesEngine.gameRules(state.game, state.series.config);
+    state.series.exclusions = Object.fromEntries(['A', 'B'].map((t) => [t, seriesRules.exclusions(state.series, t)]));
+    state.scoreboard = { ...state.scoreboard, scoreA: wins.A, scoreB: wins.B, swap: state.series.leftTeam === 'B',
+      bestOf: state.series.bestOf, unit: state.series.rules.unit || 'Map', showStocks: false, style: state.series.rules.style };
+  }
+  if (seriesEngine.gameRules(state.game)) {
+    state.series = seriesEngine.restoreSeries(state.series, state.game, state.scoreboard.bestOf, { A: state.scoreboard.scoreA, B: state.scoreboard.scoreB });
+    // Move migrated companion boards away from the native top HUD.
+    if (!persisted.live?.series && !persisted.draft?.series) state.scoreboard.position = 'bottom-left';
+    projectSeries();
+    savePersisted();
+  } else { state.series = null; seriesUndo = []; }
 
   function countdownSeconds(s) {
     const n = Number(s.durationSec);
@@ -311,6 +331,16 @@ function createServer(port, opts = {}) {
     const gameChanged = next.game !== undefined && next.game !== target.game;
     if ('leagueMatch' in next) next.leagueMatch = validContext(next.leagueMatch) ? { ...next.leagueMatch } : null;
     else if (partial.neccUrls || gameChanged) next.leagueMatch = null;
+    // Records and their counters may only be changed by versioned commands.
+    delete next.series;
+    const requestedScoreboard = { ...(partial.scoreboard || {}) };
+    if (managedSeries() && !gameChanged) ['scoreA', 'scoreB', 'swap', 'bestOf', 'style', 'unit', 'showStocks'].forEach((k) => delete requestedScoreboard[k]);
+    if (gameChanged && seriesEngine.gameRules(next.game)) {
+      // A newly selected game starts its own record rather than inheriting
+      // Rocket League/Smash/another game's series totals.
+      state.series = seriesEngine.createSeries(next.game, partial.scoreboard?.bestOf || (['ow', 'mr', 'cod'].includes(next.game) ? 5 : 3));
+      seriesUndo = [];
+    }
     delete next.restartCountdown;
     // The countdown only restarts when it is actually changed: a new length,
     // a switch into "count down from now", or an explicit restart (the panel's
@@ -335,8 +365,10 @@ function createServer(port, opts = {}) {
       views: partial.views ? mergeViews(target.views, partial.views) : target.views,
       neccUrls: partial.neccUrls ? { ...partial.neccUrls } : gameChanged ? {} : target.neccUrls,
       backgrounds: partial.backgrounds ? { ...target.backgrounds, ...partial.backgrounds } : target.backgrounds,
-      scoreboard: partial.scoreboard ? { ...target.scoreboard, ...partial.scoreboard } : target.scoreboard,
+      scoreboard: partial.scoreboard ? { ...target.scoreboard, ...requestedScoreboard } : target.scoreboard,
     };
+    if (managedSeries()) projectSeries();
+    else if (gameChanged) { state.series = null; seriesUndo = []; }
     savePersisted();
     return state;
   }
@@ -350,8 +382,9 @@ function createServer(port, opts = {}) {
   // panel's form updates, so a second open panel (an OBS dock) can never send
   // a stale score back over the real one.
   const COUNTERS = ['scoreA', 'scoreB', 'lostA', 'lostB', 'swap'];
-  function applyScore(sb) {
+  function applyScore(sb, automatic = false) {
     if (!sb || typeof sb !== 'object') return;
+    if (managedSeries()) return; // Legacy absolute counters cannot erase map history.
     const picked = {};
     COUNTERS.forEach((k) => { if (sb[k] !== undefined) picked[k] = sb[k]; });
     const decided = (s) => {
@@ -361,6 +394,14 @@ function createServer(port, opts = {}) {
     const was = decided(state.scoreboard);
     state = { ...state, scoreboard: { ...state.scoreboard, ...picked } };
     savePersisted();
+    // Manual corrections also apply to the latest Stats screen. Never
+    // rewrite earlier games when the next automatic point is awarded.
+    if (!automatic && (state.game === 'rl' || state.scoreboard.style === 'rl') &&
+        (picked.scoreA !== undefined || picked.scoreB !== undefined) && rlSeries.games.length) {
+      rlSeries.games.at(-1).wins = rlWins();
+      saveRlSeries();
+      broadcastRlSeries();
+    }
     // The win that decides the series is announced on every scene.
     if (bx && !was && decided(state.scoreboard)) bx.alertSeriesFinal();
   }
@@ -740,7 +781,11 @@ function createServer(port, opts = {}) {
   // the overlay draws them, the panel shows the connection. The socket to the
   // game is only open while either channel's scoreboard uses the Rocket
   // League style.
+  const rlSeriesFile = path.join(dataDir, 'rl-series.json');
+  const savedRl = readJsonSafe(rlSeriesFile) || {};
+  let rlSeries = { games: Array.isArray(savedRl.games) ? savedRl.games : [] };
   const rl = createRlStats({
+    history: savedRl.history,
     documentsDir: opts.documentsDir,
     port: opts.rlPort || Number(process.env.WIDENER_RL_PORT) || null,
     onSnapshot: (snap) => {
@@ -775,9 +820,13 @@ function createServer(port, opts = {}) {
   // itself (the scoreboard's "Show stats automatically" setting), and back to
   // the Scoreboard when the next game loads mid-series. The cast can cut to
   // the Stats scene any time to fill time. Reset match clears the record.
-  const rlSeriesFile = path.join(dataDir, 'rl-series.json');
-  let rlSeries = readJsonSafe(rlSeriesFile) || {};
-  if (!Array.isArray(rlSeries.games)) rlSeries = { games: [] };
+  function saveRlSeries() {
+    writeJsonSafe(rlSeriesFile, { ...rlSeries, history: rl.history() });
+  }
+  function rlWins() {
+    const sb = state.scoreboard;
+    return { A: Number(sb.scoreA) || 0, B: Number(sb.scoreB) || 0 };
+  }
   let rlScreen = { screen: 'game', game: -1 };
   let rlScreenTimers = [];
   function rlSeriesMessage() { return { type: 'rlSeries', series: rlSeries, screen: rlScreen }; }
@@ -808,30 +857,30 @@ function createServer(port, opts = {}) {
   // game, and the series overview follows once the series is won.
   const STATS_DELAY_MS = 3000;
   const OVERVIEW_AFTER_MS = 15000;
-  let lastGameEnd = { guid: '', at: 0 };
   let autoStatsUp = false;
   function onGameEnded(ev) {
     const sb = state.scoreboard;
     if (sb.style !== 'rl' || (ev.winner !== 0 && ev.winner !== 1)) return;
-    // MatchEnded can arrive more than once for one game, and bot matches
-    // have no GUID to tell games apart, so a short window guards both.
+    // rlstats accepts one end per game, including anonymous bot matches.
     const now = Date.now();
-    if ((ev.guid && ev.guid === lastGameEnd.guid) || now - lastGameEnd.at < 15000) return;
-    lastGameEnd = { guid: ev.guid, at: now };
     // Once a team has clinched, extra games (a show match after the series)
     // are neither counted nor recorded. The panel's + button still counts.
     const need = Math.ceil((Number(sb.bestOf) || 3) / 2);
     const decided = (s2) => (s2.scoreA || 0) >= need || (s2.scoreB || 0) >= need;
     if (decided(sb)) return;
     const blue = sb.swap ? 'B' : 'A';
+    const before = rlWins();
+    const number = before.A + before.B + 1;
     if (sb.rlAutoSeries !== false) {
       const key = ev.winner === 0 ? blue : (blue === 'A' ? 'B' : 'A');
-      applyScore({ ['score' + key]: Math.min(9, (sb['score' + key] || 0) + 1) });
+      applyScore({ ['score' + key]: Math.min(9, before[key] + 1) }, true);
       broadcastState();
       ev.series = key;
     }
     rlSeries.games.push({
       at: new Date(now).toISOString(),
+      number: sb.rlAutoSeries !== false ? number : Math.max(number, (rlSeries.games.at(-1)?.number || rlSeries.games.length) + 1),
+      wins: rlWins(),
       blue,
       winner: ev.winner,
       goals: (ev.teams || []).map((t) => t.score || 0),
@@ -842,7 +891,7 @@ function createServer(port, opts = {}) {
         shots: p.shots, saves: p.saves, demos: p.demos,
       })),
     });
-    writeJsonSafe(rlSeriesFile, rlSeries);
+    saveRlSeries();
     const game = rlSeries.games.length - 1;
     setRlScreen('game', game);
     if (state.scoreboard.rlAutoStats === false) return;
@@ -996,6 +1045,46 @@ tick(); setInterval(tick, 2000);
 
   app.get('/api/state', (req, res) => {
     res.json(state);
+  });
+
+  app.post('/api/series', (req, res) => {
+    if (!ownPage(req)) return res.status(403).json({ error: 'Not from this app' });
+    if (!managedSeries()) return res.status(400).json({ error: 'Map controls are unavailable for this game.' });
+    const command = req.body || {};
+    const before = state.series;
+    if (command.seriesId !== before.id || command.revision !== before.revision) {
+      return res.status(409).json({ error: 'This series changed in another panel. Review the latest state and try again.', state });
+    }
+    try {
+      const wasFinal = seriesEngine.decided(before);
+      let next, position;
+      if (command.action === 'undo') {
+        if (!seriesUndo.length) throw new Error('There is no series change to undo.');
+        next = { ...seriesUndo.pop(), revision: before.revision + 1 };
+        // Position is a shared scoreboard field. Only undo it for a placement
+        // edit, and preserve a subsequent independent change in Settings.
+        if (next.positionUndo?.to === state.scoreboard.position) position = next.positionUndo?.from;
+        delete next.positionUndo;
+        if (before.needsReview) next.needsReview = true;
+      } else {
+        next = seriesEngine.changeSeries(before, command);
+        if (command.action === 'presentation' && command.position !== undefined) {
+          if (!SCOREBOARD_POSITIONS.includes(command.position)) throw new Error('Invalid board position.');
+          if (command.previousPosition !== state.scoreboard.position) return res.status(409).json({ error: 'Placement changed. Reopen the preview.', state });
+          if (command.position !== state.scoreboard.position) position = command.position;
+        }
+        if (command.action === 'reset' && command.newMatch === true) seriesUndo = [];
+        else {
+          seriesUndo.push(position ? { ...before, positionUndo: { from: state.scoreboard.position, to: position } } : before);
+          seriesUndo = seriesUndo.slice(-20);
+        }
+      }
+      state = { ...state, series: next };
+      if (position) state.scoreboard = { ...state.scoreboard, position };
+      projectSeries(); savePersisted(); syncLayout(); broadcastState();
+      if (bx) { bx.onState(); if (!wasFinal && seriesEngine.decided(next)) bx.alertSeriesFinal(); }
+      res.json({ ok: true, state });
+    } catch (err) { res.status(400).json({ error: err.message }); }
   });
 
   // Local media passthrough. The control panel's Browse buttons store the
@@ -1250,6 +1339,7 @@ tick(); setInterval(tick, 2000);
   }
 
   function remoteScore(team, action) {
+    if (managedSeries()) return { error: 'Use the versioned /api/series map controls. Legacy score buttons cannot change map records.' };
     const T = team === 'b' ? 'B' : team === 'a' ? 'A' : '';
     const sb = state.scoreboard;
     const total = (Number(sb.crewSize) || 4) * (Number(sb.stocksEach) || 3);
@@ -1292,8 +1382,10 @@ tick(); setInterval(tick, 2000);
       actions: [
         ...scenes.map((k) => `${base}/scene/${urlKey(k)}`),
         ...(scenes.includes('stats') ? [`${base}/stats/game`, `${base}/stats/series`] : []),
-        `${base}/score/a/win`, `${base}/score/b/win`, `${base}/score/a/point`, `${base}/score/a/unpoint`,
-        `${base}/score/a/stock`, `${base}/score/a/unstock`, `${base}/score/swap`,
+        ...(managedSeries() ? [] : [
+          `${base}/score/a/win`, `${base}/score/b/win`, `${base}/score/a/point`, `${base}/score/a/unpoint`,
+          `${base}/score/a/stock`, `${base}/score/a/unstock`, `${base}/score/swap`,
+        ]),
         ...(bx ? bx.cameras.map((c) => `${base}/cam/${c.id}/toggle`).concat(`${base}/lower/hide`) : []),
       ],
     });
@@ -1567,7 +1659,8 @@ tick(); setInterval(tick, 2000);
         PROGRAM_FIELDS.forEach((k) => delete data[k]);
         const standingsBefore = sourceKey(standings.context(state.game));
         const gameBefore = state.game;
-        updateState(data);
+        try { updateState(data); }
+        catch (err) { ws.send(JSON.stringify({ type: 'error', error: err.message })); broadcastState(); return; }
         if (state.game !== gameBefore || sourceKey(standings.context(state.game)) !== standingsBefore) {
           sendToAll(leagueMessage());
           refreshStandings(state.game, true).catch(() => {});
@@ -1581,7 +1674,17 @@ tick(); setInterval(tick, 2000);
       }
 
       // Scoreboard counters (see applyScore).
+      // Apply panel clicks in arrival order. Two quick + presses can both
+      // see the same old score while the earlier state is on its way back.
+      if (msg.type === 'rlScore') {
+        if (ws.role !== 'panel' || managedSeries() || (state.game !== 'rl' && state.scoreboard.style !== 'rl')) return;
+        if (!['point', 'unpoint', 'win', 'swap'].includes(msg.action)) return;
+        remoteScore(String(msg.team || '').toLowerCase(), msg.action);
+        return;
+      }
       if (msg.type === 'score') {
+        if (ws.role !== 'panel') return;
+        if (managedSeries()) { ws.send(JSON.stringify({ type: 'error', error: 'Use the map controls to change map results.' })); broadcastState(); return; }
         applyScore(msg.scoreboard);
         broadcastState();
         return;
@@ -1594,8 +1697,14 @@ tick(); setInterval(tick, 2000);
         return;
       }
       if (msg.type === 'rlSeriesReset') {
+        if (ws.role !== 'panel' || managedSeries() || (state.game !== 'rl' && state.scoreboard.style !== 'rl')) return;
+        clearRlTimers();
+        autoStatsUp = false;
+        rl.resetSeries();
         rlSeries = { games: [] };
-        writeJsonSafe(rlSeriesFile, rlSeries);
+        applyScore({ scoreA: 0, scoreB: 0, lostA: 0, lostB: 0, swap: false });
+        saveRlSeries();
+        broadcastState();
         setRlScreen('game', -1);
       }
     });

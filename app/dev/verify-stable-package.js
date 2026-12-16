@@ -19,7 +19,7 @@ assert(!files.some(p => /^\/profiles\/[^/]+\/local\.json$/.test(p)));
 const tracked = execFileSync('git', ['ls-files', 'app'], { cwd: path.dirname(root), encoding: 'utf8' }).trim().split(/\r?\n/)
   .map(p => p.slice(4)).filter(p => /^[^/]+\.js$/.test(p) || /^(profiles|public|icons|templates)\//.test(p));
 for (const file of tracked) assert(asar.extractFile(archive, path.normalize(file)).equals(fs.readFileSync(path.join(root, file))), file);
-for (const font of ['PinkBlue.ttf', 'Zentras.ttf']) assert(files.includes('/profiles/lote/assets/fonts/' + font));
+for (const font of ['PinkBlue.ttf', 'Zentras.ttf']) assert(!files.includes('/profiles/lote/assets/fonts/' + font), font + ' excluded');
 for (const id of ['widener', 'lote', 'messiah']) {
   const profile = JSON.parse(asar.extractFile(archive, path.join('profiles', id, 'profile.json')));
   assert.equal(profile.locked === true, id === 'messiah');
@@ -40,4 +40,4 @@ const assets = [info.path, info.path + '.blockmap', 'latest.yml', 'lote.yml'].ma
   return { name, size: data.length, digest: 'sha256:' + crypto.createHash('sha256').update(data).digest('hex') };
 });
 fs.writeFileSync(path.join(out, 'verification.json'), JSON.stringify({ version: source.version, productionFiles: tracked.length, assets }, null, 2));
-console.log(`PASS ${source.version}: ${tracked.length} production files, profile locks, fonts, private-file exclusions, updater configuration and installer hashes`);
+console.log(`PASS ${source.version}: ${tracked.length} production files, profile locks, licensed font and private-file exclusions, updater configuration and installer hashes`);

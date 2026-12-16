@@ -79,6 +79,16 @@ A build creates missing scenes, updates existing ones in place, removes app
 scenes the current match does not use, and reloads every browser source. Scenes
 not created by the app are not modified.
 
+Page frame rate: the app's scene pages use a custom frame rate of four times
+OBS's, capped at 240 (240 at 60 fps, 120 at 30). A browser source renders on
+its own timer, separate from OBS's frame timer. At OBS's rate, OBS shows one
+page frame twice and then skips the next when the timers drift into step,
+which is visible as a hitch in the ticker crawl. Measured in OBS 32 at
+1080p60, this happened 2 to 9 times a second, depending on when the source
+loaded. At four times the rate it no longer happens. Each page on screen uses
+about 0.7 of a CPU core more. OBS's properties box only offers values up to 60;
+a build sets the value. Network camera pages keep OBS's rate.
+
 Scene order: obs-websocket has no reorder request. With **Sort app scenes in
 stream order** enabled, a build recreates out-of-order app scenes at the bottom
 of the list and copies their items (transform, crop, lock, blend mode), filters
@@ -89,7 +99,8 @@ is nested in another scene.
 Video settings: the Build step's checklist lists OBS's canvas size, output size
 and frame rate. Under 1920x1080 at 60 fps (59.94 passes), **Set 1080p60** raises
 whichever of the three is under and leaves the rest. After a canvas change the
-app's browser sources and camera sources are resized to the new canvas. OBS
+app's browser sources and camera sources are resized to the new canvas; after a
+frame rate change the scene pages follow the new rate. OBS
 accepts a video change only while no output is running (stream, recording,
 virtual camera, replay buffer). The bitrate is not changed. Listed when they
 apply, both set in OBS Settings > Output: a stream bitrate under 6000 kbps at
@@ -174,6 +185,18 @@ the source, week and refresh status. See [standings sources](docs/standings.md)
 for the other games' links, rulebook findings and validation.
 
 - **On air**: the scene OBS has on program.
+- **Preview layout** opens a private copy of the scoreboard. Choose **Use HUD
+  screenshot** to check it over a 16:9 PNG, JPEG or WebP from the observer PC.
+  The image stays in this panel and is discarded when the preview closes.
+  **Apply to stream** commits the layout. Closing alone discards the changes.
+  Check camera windows, tickers and the full composition separately in OBS.
+- **Series controls** for VALORANT, Overwatch, Marvel Rivals, League of
+  Legends, Rainbow Six Siege and Call of Duty show the current phase and the
+  relevant actions. **Finish map** (or **Finish game**) opens result review.
+  Choose a winner or draw, check the projected series score, then confirm.
+  Use **Show history** during breaks. Starting or resuming play folds the
+  history away. [Game-specific controls and examples](docs/scoreboard-implementation.md)
+  cover drafts, side changes, remakes, rehosts and corrections.
 - **Score**: +1 series win per team, +/− corrections, Swap sides, Reset score
   (two clicks). Crew battles add stock controls and, under each team's stock
   counter, **Player order**: the roster in the order its players take the
@@ -406,12 +429,8 @@ Starting Soon, Post-Match and Rosters.
 
 ### Headline font (LotE)
 
-Live page, **Headline font**: Zentras (blackletter, mixed case) or Pink Blue
-(brush capitals). One setting for all scenes. Both font files are excluded
-from this repository (`app/profiles/lote/assets/fonts/README.md`) and packed
-into the installer from the build PC. The Zentras file in use is the
-designer's free download, licensed for personal use; broadcast use requires
-the full licence from Alit Design.
+The public installer uses Kanit for LotE headlines. Pink Blue and Zentras are
+available only in local builds with the appropriate font licences.
 
 ## Rocket League
 
@@ -476,6 +495,14 @@ Blue is the left side. **Swap sides** when Team A is on orange; the panel
 offers it when roster gamertags match the blue team. Auto-count stops once the
 series is decided and can be disabled under Scoreboard settings.
 
+After a warmup, use **Reset score** twice before the next game starts. The
+reset clears the game history, ignores the old match and cancels its pending
+Stats cut. Enter any prior series wins with **+** and check the blue side.
+At 1–2 the next game is Game 4, including on the Stats screen. The next
+result adds to those wins if auto-count is on. There are no player stats for
+manually entered wins. During a game you want to keep, correct wins with
+**+** or **−**. Reset skips the match currently loaded.
+
 ## Highlight videos (Widener)
 
 Starting Soon and Post-Match play the selected game's highlight video. A video
@@ -507,7 +534,7 @@ team Google Drive on first use (36 MB).
 | Keys | Action |
 | --- | --- |
 | Enter (in a field) | Apply the field |
-| 3 / 4 | Team A / Team B: +1 series win |
+| 3 / 4 | Select Team A / B for review on the six managed boards. Award a win immediately on Rocket League and manual boards. |
 | 1 / 2 | Team A / Team B: −1 stock |
 | Shift+1 / Shift+2 | Team A / Team B: +1 stock |
 | Ctrl+plus / Ctrl+minus / Ctrl+0 | Panel text size: larger, smaller, reset |
@@ -524,6 +551,10 @@ actions; Settings, Stream Deck and remote control lists them with Copy
 buttons: scene cuts, stats screens, score actions, and with the broadcast
 package `cam/<id>/on|off|toggle` (camera window) and `lower/hide`. Requests
 with an `Origin` other than the app's own are rejected.
+
+For the six games with series controls, confirm results in the Live panel.
+The old Stream Deck score actions are unavailable for these games. Scene cuts
+remain available. Rocket League and Smash keep their score actions.
 
 ## OBS dock
 
@@ -583,6 +614,15 @@ npm run design        # demo server for the broadcast package, http://localhost:
 npm run test:broadcast    # checks against a mock OBS
 npm run test:standings    # standings API, caches, source switches and mock OBS
 npm run test:countdown    # Rocket League kickoff countdown, every profile
+npm run test:series       # series rules, panel commands and mock OBS
+npm run test:series:visual -- <folder> <game> # render and check the controls
+npm run test:feed         # weekly feed defaults, migration and offline retry
+npm run test:playercams   # player camera automation, mock OBS and Stats API
+npm run test:rl-reset     # practice resets and corrections against a mock Stats API
+npm run test:stats-entrance # stats hidden off air; OBS entrance and fallback in Electron
+npm run test:messiah      # Messiah camera geometry, sources and scene migration
+npm run test:messiah:visual -- <output-folder> # Electron render review, isolated data
+npm run test:headlines    # headline sizing on load and during OBS scene entrances
 ```
 
 `npm start` uses the installed app's data folders. `STREAM_APP_DATA=<folder>`
@@ -626,8 +666,8 @@ The next `npm run dist` includes it, in the installer's Profile page too.
   removal of replaced apps.
 - A new top-level `.js` file in `app/` must be added to `build.files` in
   `app/package.json`.
-- Licensed font files must be present in `profiles/lote/assets/fonts/` on the
-  build PC. The build warns about missing ones.
+- Keep the licensed LotE font files out of GitHub and public installers.
+  Run `node dev/verify-stable-package.js dist/app` before publishing.
 - Release: one GitHub release tagged `v<version>` with the installer, its
   `.blockmap`, `latest.yml` and `lote.yml`.
 

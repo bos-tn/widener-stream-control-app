@@ -55,6 +55,13 @@ const BROADCAST_VIEWS = [
 ];
 // What the video settings are held against (videoStatus, raiseVideo).
 const VIDEO = { w: 1920, h: 1080, fps: 60 };
+// The app's pages draw at four times OBS's frame rate, at most 240. A
+// browser source draws on its own timer and OBS shows whichever frame is
+// newest when it renders; at the same rate the two drift in and out of step,
+// and OBS repeats a frame and then skips one, a hitch in the ticker's crawl.
+// At four times the rate the frame OBS shows is at most a quarter frame old.
+// OBS's properties box only offers up to 60, so this is set from here.
+const pageRate = (base) => ({ fps_custom: true, fps: Math.min(240, Math.round((base.fps || VIDEO.fps) * 4)) });
 // The kind of input a camera is, by platform, and the setting that holds
 // its device.
 const CAMERA_KINDS =['dshow_input', 'av_capture_input_v2', 'av_capture_input', 'v4l2_input'];
@@ -336,9 +343,9 @@ function createObs(opts = {}) {
   async function videoBase() {
     try {
       const v = await obs.call('GetVideoSettings');
-      return { w: v.baseWidth || 1920, h: v.baseHeight || 1080 };
+      return { w: v.baseWidth || 1920, h: v.baseHeight || 1080, fps: fpsOf(v) || VIDEO.fps };
     } catch (e) {
-      return { w: 1920, h: 1080 };
+      return { w: 1920, h: 1080, fps: VIDEO.fps };
     }
   }
 
@@ -422,14 +429,15 @@ function createObs(opts = {}) {
       if (e && e.code === 500) return { changed: false, blocked: 'live', video: { ...(await videoStatus()), locked: true } };
       throw softError(scrub(e && e.message ? e.message : String(e), ''));
     }
-    const refitted = low.base ? await refit() : 0;
+    const refitted = low.base || low.fps ? await refit() : 0;
     return { changed: true, refitted, video: await videoStatus() };
   }
 
-  // After the canvas changes size: each of the app's pages rendered at the
-  // new size and laid over the whole canvas, each camera over its scene. A
-  // camera's window over the game is placed every time it is shown. Returns
-  // how many pages were resized; a scene that is not built is skipped.
+  // After the canvas changes size or frame rate: each of the app's pages
+  // rendered at the new size and rate and laid over the whole canvas, each
+  // camera over its scene. A camera's window over the game is placed every
+  // time it is shown. Returns how many pages were refitted; a scene that is
+  // not built is skipped.
   async function refit() {
     const base = await videoBase();
     const size = { width: base.w, height: base.h };
@@ -437,14 +445,14 @@ function createObs(opts = {}) {
     for (const t of scenes) {
       try {
         const { sceneItemId } = await obs.call('GetSceneItemId', { sceneName: t.scene, sourceName: t.input });
-        await obs.call('SetInputSettings', { inputName: t.input, inputSettings: size, overlay: true });
+        await obs.call('SetInputSettings', { inputName: t.input, inputSettings: { ...size, ...pageRate(base) }, overlay: true });
         await fitItem(t.scene, sceneItemId, base);
         n++;
       } catch (e) { continue; }
       if (t.back) {
         try {
           const { sceneItemId } = await obs.call('GetSceneItemId', { sceneName: t.scene, sourceName: t.back });
-          await obs.call('SetInputSettings', { inputName: t.back, inputSettings: size, overlay: true });
+          await obs.call('SetInputSettings', { inputName: t.back, inputSettings: { ...size, ...pageRate(base) }, overlay: true });
           await fitItem(t.scene, sceneItemId, base);
           n++;
         } catch (e) { /* no background page yet */ }
@@ -499,14 +507,14 @@ function createObs(opts = {}) {
         sceneName: t.scene,
         inputName: t.input,
         inputKind: 'browser_source',
-        inputSettings: { url, width: base.w, height: base.h, shutdown: false, restart_when_active: false },
+        inputSettings: { url, width: base.w, height: base.h, ...pageRate(base), shutdown: false, restart_when_active: false },
         sceneItemEnabled: true,
       });
       existingInputs.add(t.input);
       await fitItem(t.scene, created.sceneItemId, base);
       return 'created';
     }
-    await obs.call('SetInputSettings', { inputName: t.input, inputSettings: { url, width: base.w, height: base.h }, overlay: true });
+    await obs.call('SetInputSettings', { inputName: t.input, inputSettings: { url, width: base.w, height: base.h, ...pageRate(base) }, overlay: true });
     // A source that was already there still holds the page it loaded, which
     // after an app update is the old version's. Press its "Refresh cache of
     // current page" button, so every build leaves the scenes on this version.

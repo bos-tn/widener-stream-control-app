@@ -422,6 +422,9 @@
   }
   .sb-left-count b{ font-family:'Kanit', system-ui, sans-serif; font-size:30px; line-height:1; font-variant-numeric:tabular-nums; }
   .sb-left-count small{ font-size:9px; font-weight:700; letter-spacing:.2em; color:var(--muted); margin-top:2px; }
+  .sb-crew.last .sb-left-count{ background:#802637; border-color:#ff8997; }
+  .sb-crew.last .sb-left-count small{ color:white; }
+  .sb-crew.last .sb-chip.active{ border-color:#ff8997; }
   .sb-chip{
     flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:center; gap:6px;
     padding:6px 8px 7px; background:var(--brand-chip, rgba(7,16,34,.86)); border-radius:8px;
@@ -431,8 +434,8 @@
   .sb-chip.gone{ opacity:.38; }
   .sb-chip.gone .sb-pname{ text-decoration:line-through; }
   .sb-pname{ font-weight:700; font-size:17px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .sb-pips{ display:flex; gap:5px; }
-  .sb-pip{ width:15px; height:15px; border-radius:50%; background:var(--c); }
+  .sb-pips{ display:flex; gap:3px; max-width:100%; }
+  .sb-pip{ width:15px; aspect-ratio:1; border-radius:50%; background:var(--c); box-shadow:inset 0 0 0 1px #ffffff40; }
   .sb-pip.lost{ background:transparent; box-shadow:inset 0 0 0 2px rgba(234,242,255,.3); }
   .sb-pip.pop{ animation: sb-pop .7s ease-out; }
   @keyframes sb-pop{ 0%{ transform:scale(1.9); background:#fff; box-shadow:0 0 16px #fff } 100%{ transform:scale(1) } }
@@ -476,6 +479,7 @@
   .sbc-text{ flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
   .sbc-name small{ flex:none; font-family:'Inter', system-ui, sans-serif; font-size:13px; font-weight:700; color:var(--muted); letter-spacing:.06em; margin-left:10px; }
   .sbc-row.out .sbc-name{ opacity:.45; }
+  .sbc-row.last .sbc-name small{ color:#ff9caa; }
   .sbc-score{ align-self:stretch; width:60px; flex-shrink:0; display:grid; place-items:center;
     font-family:'Kanit', system-ui, sans-serif; font-weight:800; font-size:34px; font-variant-numeric:tabular-nums;
     background:var(--c); color:var(--ink); }
@@ -523,6 +527,8 @@
   .rlb-clock.word{ font-size:34px; letter-spacing:.14em; text-transform:uppercase; }
   .rlb-clock.replay{ background:var(--brand-primary); color:#fff; }
   .rlb-clock.paused{ background:var(--brand-paused, #2c3954); color:#fff; }
+  .rlb-clock.waiting{ background:var(--sb-panel); color:var(--muted); font-size:23px; }
+  .rlb-clock.closing{ background:#961f38; color:white; border-bottom-color:#ff93a1; }
   .rlb-foot{ display:grid; grid-template-columns:112px 208px 208px 112px; height:28px; }
   .rlb-abbr{ padding:0 6px; line-height:28px; text-align:center; background:var(--sb-dark); font-family:'Kanit', system-ui, sans-serif;
     font-weight:700; font-size:16px; letter-spacing:.14em; color:var(--brand-soft-text, #c9d6ee); text-transform:uppercase; white-space:nowrap; overflow:hidden; }
@@ -835,6 +841,7 @@
 <link rel="stylesheet" href="/overlay-assets/bx.css">
 <link rel="stylesheet" href="/brand.css">
 <link rel="stylesheet" href="/brand-theme.css">
+<link rel="stylesheet" href="/overlay-assets/series-board.css">
 </head>
 <body data-mode="starting-soon" class="enter">
   <div class="stripes"></div>
@@ -1055,6 +1062,7 @@
 <!-- The broadcast package's layer. It defines window.BX only for a profile
      that has it; this page then hands it every state and message. -->
 <script src="/overlay-assets/bx.js"></script>
+<script src="/overlay-assets/series-board.js"></script>
 <script>
   const $ = sel => document.querySelector(sel);
   const BX = window.BX || null;
@@ -1557,6 +1565,8 @@
     count.className = 'sb-left-count';
     count.innerHTML = '<b></b><small>STOCKS</small>';
     count.querySelector('b').textContent = String(Math.max(0, total - lost));
+    el.classList.toggle('last', total - lost === 1);
+    if(total - lost === 1) count.querySelector('small').textContent = 'STOCK';
     el.appendChild(count);
     const active = Math.floor(lost / stocksEach);
     for(let i = 0; i < crewSize; i++){
@@ -1673,6 +1683,7 @@
   function bump(el){ el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
 
   function renderScoreboard(state){
+    const isSeries = window.SeriesBoard && window.SeriesBoard.render(state);
     const sm = state.scoreboard || {};
     const bestOf = clampInt(sm.bestOf, 1, 9, 3);
     const crewSize = clampInt(sm.crewSize, 1, 8, 4);
@@ -1690,6 +1701,7 @@
     // Before the Rocket League board takes over: a corner box left showing
     // from the game before would sit on top of it.
     sbView.classList.toggle('compact', !isRl && position !== 'top');
+    if(isSeries) return;
     if(isRl){ renderRlBoard(state); if(BX) BX.onBoard(state); return; }
     const colA = safeColor(t.A.team.color, BRAND.teamColors.A);
     const colB = safeColor(t.B.team.color, BRAND.teamColors.B);
@@ -1742,7 +1754,8 @@
       const ctext = mk('span', 'sbc-text');
       cname.textContent = '';
       cname.appendChild(ctext);
-      if(showStocks) cname.appendChild(mk('small', '', (total - d.lost) + ' stocks'));
+      row.classList.toggle('last', showStocks && total - d.lost === 1);
+      if(showStocks) cname.appendChild(mk('small', '', total - d.lost === 1 ? 'Last stock' : (total - d.lost) + ' stocks'));
       fitTeamName(ctext, name, { min: 18, tag: d.team.tag });
       const cscore = $('#sbc' + slot + '-score');
       cscore.textContent = String(d.score);
@@ -1895,7 +1908,7 @@
 
   function rlData(){
     if(rlSnap && rlSnap.inMatch) return rlSnap;
-    return document.body.dataset.backdrop === '1' ? RL_SAMPLE : null;
+    return document.body.dataset.backdrop === '1' || layoutPreview ? RL_SAMPLE : null;
   }
 
   // One team's player rows. Rows are rebuilt only when the players change;
@@ -1918,7 +1931,7 @@
       const row = el.children[i];
       const known = p.boost !== null && p.boost !== undefined;
       row.querySelector('.rl-p-name').textContent = p.name;
-      row.querySelector('.rl-p-num').textContent = known ? String(p.boost) : '0';
+      row.querySelector('.rl-p-num').textContent = known ? String(p.boost) : '–';
       row.querySelector('.rl-p-bar b').style.width = (known ? p.boost : 0) + '%';
       row.classList.toggle('full', p.boost === 100);
       row.classList.toggle('target', p.key === targetKey);
@@ -1931,11 +1944,15 @@
     const sm = lastState.scoreboard || {};
     if(sm.style !== 'rl') return;
     const d = rlData();
+    if (rlSnap?.waitingForGame) {
+      clearTimeout(rlGoalTimer);
+      $('#rl-goal').classList.remove('show');
+    }
     $('#rl-sample').hidden = !(d && d.sample);
 
     // This game's goals in the score boxes, with a bump on each goal.
     ['L', 'R'].forEach((slot, i) => {
-      const goals = d && d.teams[i] ? d.teams[i].score : 0;
+      const goals = d && d.teams[i] ? d.teams[i].score : '–';
       const el = $('#rlb' + slot + '-score');
       if(el.textContent !== String(goals)){
         el.textContent = String(goals);
@@ -1947,10 +1964,11 @@
     const clock = $('#rlb-clock');
     let text = fmtClock(d ? d.clock : 300, d && d.overtime);
     let state = '';
-    if(d && d.replay){ text = 'Replay'; state = 'replay'; }
+    if(!d){ text = 'Standby'; state = 'waiting'; }
+    else if(d.replay){ text = 'Replay'; state = 'replay'; }
     else if(d && d.paused){ text = 'Paused'; state = 'paused'; }
     clock.textContent = text;
-    clock.className = 'rlb-clock' + (state ? ' word ' + state : (d && d.overtime ? ' ot' : ''));
+    clock.className = 'rlb-clock' + (state ? ' word ' + state : d.overtime ? ' ot' : d.clock <= 10 ? ' closing' : '');
 
     const players = d ? d.players : [];
     const showPlayers = !!d && sm.rlPlayers !== false && !d.replay;
@@ -1971,7 +1989,7 @@
     box.classList.toggle('full', boost === 100);
     box.classList.toggle('boosting', !!tp.boosting);
     box.classList.toggle('sonic', !!tp.supersonic);
-    $('#rlb-num').textContent = known ? String(boost) : '0';
+    $('#rlb-num').textContent = known ? String(boost) : '–';
     const fill = $('#rlg-fill');
     fill.style.strokeDasharray = (boost * 0.75) + ' 100';
     fill.classList.toggle('zero', boost <= 0);
@@ -2061,7 +2079,7 @@
   // as the game was last told (rlstats.js updates it before the event).
   function checkRlCount(snap){
     if(!rlCounting && !rlCountShowing()) return;
-    if(!snap || snap.status !== 'connected' || snap.hudHidden === false || snap.paused) hideRlCount();
+    if(!snap || snap.status !== 'connected' || snap.hudHidden === false || snap.paused || snap.waitingForGame) hideRlCount();
   }
 
   // --- Rocket League stats screens ------------------------------------------
@@ -2199,7 +2217,8 @@
     if(!g) return false;
     const keys = [g.blue, rlOther(g.blue)];
     const cols = [rlColor(keys[0], 0), rlColor(keys[1], 1)];
-    const wins = rlWinsThrough(rlSeriesData.games, idx);
+    const wins = g.wins || rlWinsThrough(rlSeriesData.games, idx);
+    const number = g.number || idx + 1;
     const side = (i) => ({
       team: rlTeam(keys[i]), col: cols[i], score: g.goals[i] || 0, won: wins[keys[i]],
       win: g.winner === i,
@@ -2207,8 +2226,8 @@
     const scr = $('#rls-game');
     renderRlsHead(scr.querySelector('.rls-head'), {
       L: side(0), R: side(1), need: rlNeed(sm),
-      top: [sm.round, 'Game ' + (idx + 1), mapName(g.arena)],
-      small: 'Game ' + (idx + 1) + (g.overtime ? ' \u00b7 OT' : ''), big: 'Final',
+      top: [sm.round, 'Game ' + number, mapName(g.arena)],
+      small: 'Game ' + number + (g.overtime ? ' \u00b7 OT' : ''), big: 'Final',
     });
     const players = (t) => g.players.filter((p) => p.team === t);
     const mvp = pickMvp(players(g.winner));
@@ -2231,13 +2250,13 @@
       L: { team: rlTeam(keys[0]), col: cols[0], score: won[0], won: won[0], win: winner === 0 },
       R: { team: rlTeam(keys[1]), col: cols[1], score: won[1], won: won[1], win: winner === 1 },
       need, top: [sm.round, 'Series overview', 'Best of ' + clampInt(sm.bestOf, 1, 9, 7)],
-      small: 'Series', big: decided ? 'Final' : games.length ? 'Game ' + (won[0] + won[1]) : 'Up next',
+      small: 'Series', big: decided ? 'Final' : games.length ? 'Game ' + (games.at(-1).number || games.length) : won[0] + won[1] ? 'Game ' + (won[0] + won[1] + 1) : 'Up next',
     });
 
     // One card per game: score from the left team's point of view. Rebuilt
     // only when the games change, like the table (renderRlsGrid).
     const strip = scr.querySelector('.rls-games');
-    const stripSig = JSON.stringify([keys, cols, games.map((g) => [g.blue, g.winner, g.goals, g.overtime, g.arena])]);
+    const stripSig = JSON.stringify([keys, cols, games.map((g) => [g.number, g.blue, g.winner, g.goals, g.overtime, g.arena])]);
     if(strip.dataset.sig !== stripSig){
       strip.dataset.sig = stripSig;
       strip.innerHTML = '';
@@ -2251,7 +2270,7 @@
         const a = mk('u', winKey === keys[0] ? 'w' : '', String(goals[0] || 0));
         const b = mk('u', winKey === keys[1] ? 'w' : '', String(goals[1] || 0));
         score.append(a, ' - ', b);
-        card.append(mk('small', '', 'Game ' + (i + 1) + (g.overtime ? ' \u00b7 OT' : '')), score, mk('em', '', mapName(g.arena)));
+        card.append(mk('small', '', 'Game ' + (g.number || i + 1) + (g.overtime ? ' \u00b7 OT' : '')), score, mk('em', '', mapName(g.arena)));
         strip.appendChild(card);
       });
     }
@@ -2756,6 +2775,7 @@
   // v0.8.0 scene sources point at ?view=smash; keep them working.
   const rawView = params.get('view') === 'smash' ? 'scoreboard' : params.get('view');
   const lockedView = VIEW_MODES.includes(rawView) ? rawView : null;
+  const layoutPreview = lockedView === 'scoreboard' && params.get('layoutPreview') === '1' && window.parent !== window;
   // A league graphic scene (view=necc&necc=<type>) shows that graphic.
   const lockedNeccType = lockedView === 'necc' ? (params.get('necc') || '') : '';
   if(lockedView){
@@ -2799,6 +2819,16 @@
   // Live updates from the app's local server. Every page gets the same one
   // state; a locked page picks out its own view.
   (function connect(){
+    // The layout preview uses the panel's data. It must never count as a
+    // loaded OBS page or publish a trial layout to another browser source.
+    if (layoutPreview) {
+      window.previewBoard = (data, snapshot) => {
+        rlSnap = snapshot;
+        if (data) applyState(data);
+        else renderRl();
+      };
+      return;
+    }
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
     // A scene's page names its scene, so the server knows which ones are loaded.
     ws.addEventListener('open', () => ws.send(JSON.stringify({ type: 'subscribe', role: 'overlay', view: lockedView || '', necc: lockedNeccType, layer: pageLayer })));

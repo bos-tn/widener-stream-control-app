@@ -232,6 +232,31 @@ function createRlStats(opts = {}) {
   let fresh = true;
   let clockMax = 0;
   let endedAt = 0;
+  // Keep a bounded list across resets/reconnects. A timer alone cannot
+  // distinguish a late postgame packet from a fast new lobby.
+  const retired = new Set(Array.isArray(opts.history?.guids) ? opts.history.guids.slice(-32) : []);
+  let guid = '';
+  let finished = false;
+  let waiting = !!opts.history?.waiting;
+  let anonymousInPlay = !!opts.history?.anonymousInPlay;
+  function retire(id) {
+    if (!id) return;
+    retired.add(id);
+    if (retired.size > 32) retired.delete(retired.values().next().value);
+  }
+  function resetSeries() {
+    anonymousInPlay ||= !guid && (snap.inMatch || started);
+    retire(guid);
+    guid = '';
+    waiting = true;
+    countdownAt = 0;
+    finished = false;
+    started = false; fresh = false; clockMax = 0; endedAt = 0;
+    clearTimeout(staleTimer);
+    roster.clear();
+    snap = blank(snap.status);
+    emitNow();
+  }
   // Every player seen this match, by key, with their last numbers. Players
   // who leave when the game ends drop out of the feed's list, and the final
   // record and the board must still have them.
@@ -270,7 +295,7 @@ function createRlStats(opts = {}) {
   let spectating = false;
   let spectatorAt = 0;
   let hudHidden = false;
-  function blank(status) { return { ...emptySnapshot(status), spectating, hudHidden }; }
+  function blank(status) { return { ...emptySnapshot(status), spectating, hudHidden, waitingForGame: waiting }; }
 
   // One object per write with a newline after it. The docs describe no reply,
   // so a command counts as done once it is written.
@@ -384,6 +409,38 @@ function createRlStats(opts = {}) {
 
   function handle(msg) {
     const d = msg.data || {};
+    const id = String(d.MatchGuid || d.Game?.MatchGuid || '').trim().toLowerCase();
+    // Some feeds identify a game on creation but omit the ID at kickoff.
+    const incoming = (/^[0{}-]+$/.test(id) ? '' : id) ||
+      (msg.event === 'MatchInitialized' && !finished ? guid : '');
+    const loaded = msg.event === 'MatchCreated' || msg.event === 'MatchInitialized';
+    const playing = msg.event === 'UpdateState' && d.Game && !d.Game.bHasWinner;
+    // A finished game can still show its podium until the next lobby or
+    // reset. After either boundary, reject its updates as well as its result.
+    if (incoming && retired.has(incoming) && (incoming !== guid || loaded || msg.event === 'MatchEnded')) return;
+    if (waiting) {
+      if (msg.event === 'MatchDestroyed') anonymousInPlay = false;
+      // Goal kickoffs also send CountdownBegin. They cannot by themselves
+      // turn an abandoned practice match back into a countable game.
+      if (!loaded && !(playing && !anonymousInPlay)) return;
+      waiting = false;
+      anonymousInPlay = false;
+      snap = blank(snap.status);
+    }
+    const changed = incoming && incoming !== guid;
+    if (changed && guid && !loaded && !playing) return;
+    // Without a GUID or load event, allow a join in progress after the
+    // podium grace period. A late scoreless frame must not rearm MatchEnded.
+    const joined = playing && (changed || (finished && !guid && Date.now() - endedAt >= INFER_AFTER_END_MS));
+    if (loaded || joined) {
+      if (guid !== incoming) retire(guid);
+      clearTimeout(staleTimer);
+      roster.clear();
+      snap = blank(snap.status);
+      started = false; clockMax = 0;
+      guid = incoming;
+      finished = false;
+    } else if (!guid && incoming) guid = incoming;
     switch (msg.event) {
       case 'UpdateState': onUpdate(d); break;
       case 'ClockUpdatedSeconds': {
@@ -413,29 +470,33 @@ function createRlStats(opts = {}) {
       case 'MatchPaused': snap = { ...snap, paused: true }; emitNow(); break;
       case 'MatchUnpaused': snap = { ...snap, paused: false }; emitNow(); break;
       case 'MatchEnded': {
+        if (finished) return;
         let winner = d.WinnerTeamNum;
         if (winner !== 0 && winner !== 1 && snap.teams.length === 2) {
           winner = snap.teams[0].score > snap.teams[1].score ? 0 : snap.teams[1].score > snap.teams[0].score ? 1 : -1;
         }
+        if (winner !== 0 && winner !== 1) return;
+        finished = true;
+        retire(guid);
         // The final numbers ride along: the server records each game for the
         // post-game stats screen and the series overview.
         onEvent({
-          type: 'matchEnded', winner: winner === 0 || winner === 1 ? winner : -1, guid: d.MatchGuid || '',
+          type: 'matchEnded', winner, guid,
           teams: snap.teams, players: withLeavers(snap.players), arena: snap.arena, overtime: snap.overtime,
         });
         // The next start signal belongs to the next game.
         started = false; fresh = false; clockMax = 0; endedAt = Date.now();
         break;
       }
-      case 'MatchDestroyed': endMatch(); break;
+      case 'MatchDestroyed':
+        endMatch();
+        started = false;
+        break;
       // MatchCreated: the match has loaded (teams created). MatchInitialized:
       // its first kickoff countdown has begun.
       case 'MatchCreated': case 'MatchInitialized':
-        snap = blank(snap.status);
-        roster = new Map();
         emitNow();
         onEvent({ type: 'matchStart' });
-        started = false; clockMax = 0;
         if (msg.event === 'MatchInitialized') starting('countdown');
         syncHud(true);
         if (msg.event === 'MatchInitialized') countdown(false);
@@ -504,6 +565,8 @@ function createRlStats(opts = {}) {
       syncHud();
     },
     snapshot() { return snap; },
+    resetSeries,
+    history() { return { guids: [...retired], waiting, anonymousInPlay }; },
     config() { return configStatus(documentsDir); },
     enable(rate) { return enableConfig(documentsDir, rate); },
     // True when the game was sent a last command (its HUD back): the caller

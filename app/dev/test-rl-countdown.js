@@ -75,15 +75,15 @@ async function main() {
   const { createServer } = require(path.join(appDir, 'server'));
   require(path.join(appDir, 'dev', 'demo')).seed(dataDir);
   const ticker = setInterval(sendState, 100);
-  let port = 4396;
   for (const id of ['widener', 'lote', 'messiah']) {
     const profile = loadProfile(id);
     if (profile.broadcast) profile.broadcast.follow = { links: [] };
     profile.leagueScenes = [];
     profile.music = null;
     profile.games = profile.games.map(({ montage, ...game }) => game);
-    const server = createServer(port, { profile, host: '127.0.0.1' });
-    if (!server.listening) await new Promise((r) => server.once('listening', r));
+    const server = createServer(0, { profile, host: '127.0.0.1' });
+    if (!server.listening) await require('node:events').once(server, 'listening');
+    const port = server.address().port;
     const base = `http://127.0.0.1:${port}`;
     // The way the control panel changes the board.
     const panel = new WebSocket(base.replace('http', 'ws') + '/ws');
@@ -161,7 +161,6 @@ async function main() {
     panel.close();
     win.destroy();
     await new Promise((r) => { server.close(r); if (server.closeAllConnections) server.closeAllConnections(); setTimeout(r, 1500); });
-    port++;
   }
   clearInterval(ticker);
 }

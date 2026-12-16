@@ -37,6 +37,7 @@ const post = async (route,data={}) => (await fetch(base+route,{method:'POST',hea
     const pages=inputs.filter(i=>i.kind==='browser_source' && /overlay/.test(i.settings.url||''));
     assert(pages.length>=8);
     assert(pages.every(i=>i.settings.url.startsWith('http://localhost:4399/')));
+    assert(pages.every(i=>i.settings.fps_custom===true && i.settings.fps===240),'pages draw at 4x a 60 fps canvas');
     await post('/api/obs/build-scenes');
     assert.deepEqual(mock.sceneNames(),scenes,'rebuild must preserve scene set and order');
     if(root.endsWith('.asar')) {
@@ -44,7 +45,10 @@ const post = async (route,data={}) => (await fetch(base+route,{method:'POST',hea
       for(const p of listProfiles()) {
         assert(!fs.existsSync(path.join(root,'profiles',p,'local.json')),'local camera settings excluded');
         const loaded=loadProfile(p);
-        assert.equal(loaded.headlineFonts.missing.length,0,p+' fonts');
+        if (p === 'lote') {
+          assert.equal(loaded.headlineFonts.list.length,0,'public installer uses the bundled fallback');
+          assert.deepEqual(loaded.headlineFonts.missing.slice().sort(),['fonts/PinkBlue.ttf','fonts/Zentras.ttf']);
+        } else assert.equal(loaded.headlineFonts.missing.length,0,p+' fonts');
       }
       assert(fs.existsSync(path.join(root,'profiles/messiah/assets/stinger.webm')));
     }

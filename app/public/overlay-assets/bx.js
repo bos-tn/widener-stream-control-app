@@ -577,7 +577,7 @@
       chip.style.setProperty('--c', teamOf(aWon ? 'A' : 'B').color);
       const score = h('b');
       score.append(h('u', aWon ? 'w' : '', String(goals[0] || 0)), ' – ', h('u', aWon ? '' : 'w', String(goals[1] || 0)));
-      chip.append(h('small', '', s.unit + ' ' + (i + 1)), score, h('em', '', g.overtime ? 'OT' : ''));
+      chip.append(h('small', '', s.unit + ' ' + (g.number || i + 1)), score, h('em', '', g.overtime ? 'OT' : ''));
       r.games.appendChild(chip);
     });
   }
